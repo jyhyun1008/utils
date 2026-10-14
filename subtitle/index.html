@@ -78,17 +78,20 @@ video{width:100%;height:100%;display:block;background:#000;object-fit:fill}
 .tlbar .lbl{font-size:11px;color:var(--ink-dim);font-weight:700;letter-spacing:.4px}
 .zoom{display:flex;align-items:center;gap:6px;margin-left:auto}
 .zoom button{width:26px;height:26px;border-radius:7px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);font-weight:800}
-.tlscroll{overflow-x:auto;overflow-y:hidden;height:166px;position:relative}
+.tlscroll{overflow-x:auto;overflow-y:hidden;height:236px;position:relative}
 .tlscroll::-webkit-scrollbar{height:10px}.tlscroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px}
 .tlinner{position:relative;height:100%}
 .ruler{height:26px;position:relative;border-bottom:1px solid var(--line);cursor:pointer}
 .tick{position:absolute;top:0;height:100%;border-left:1px solid var(--line)}
 .tick span{position:absolute;left:4px;top:5px;font-size:10px;color:var(--ink-dim);font-variant-numeric:tabular-nums;pointer-events:none}
-.lane{position:relative;height:59px;border-bottom:1px solid var(--line)}
-.lane .lanetag{position:sticky;left:0;float:left;z-index:3;font-size:10px;font-weight:800;padding:3px 7px;margin:5px;border-radius:6px;pointer-events:none}
+.lane{position:relative;height:42px;border-bottom:1px solid var(--line)}
+.lane .lanetag{position:sticky;left:0;float:left;z-index:3;font-size:10px;font-weight:800;padding:3px 7px;margin:3px 5px;border-radius:6px;pointer-events:none}
 .lane.nar .lanetag{color:var(--nar);background:rgba(255,210,127,.14)}
-.lane.int .lanetag{color:var(--intA);background:rgba(127,196,255,.14)}
-.block{position:absolute;top:8px;height:40px;border-radius:8px;overflow:hidden;display:flex;align-items:center;padding:0 9px;
+.lane.intA .lanetag{color:var(--intA);background:rgba(127,196,255,.14)}
+.lane.intB .lanetag{color:var(--intB);background:rgba(255,158,199,.14)}
+.lane.intC .lanetag{color:var(--intC);background:rgba(127,230,184,.14)}
+.lane.intD .lanetag{color:var(--intD);background:rgba(201,166,255,.14)}
+.block{position:absolute;top:5px;height:31px;border-radius:8px;overflow:hidden;display:flex;align-items:center;padding:0 9px;
   cursor:grab;user-select:none;font-size:11.5px;font-weight:700;white-space:nowrap;color:#1a1626;
   box-shadow:0 2px 8px rgba(0,0,0,.35);border:1.5px solid transparent}
 .block.narration{background:linear-gradient(180deg,#ffe3ab,#ffd27f)}
@@ -203,7 +206,10 @@ input[type=color]{width:34px;height:30px;padding:0;border:1px solid var(--line);
           <div class="tlinner" id="tlinner">
             <div class="ruler" id="ruler"></div>
             <div class="lane nar" id="laneNar"><span class="lanetag">상황 해설</span></div>
-            <div class="lane int" id="laneInt"><span class="lanetag">인터뷰 A–D</span></div>
+            <div class="lane intA" id="laneA"><span class="lanetag">인터뷰 A</span></div>
+            <div class="lane intB" id="laneB"><span class="lanetag">인터뷰 B</span></div>
+            <div class="lane intC" id="laneC"><span class="lanetag">인터뷰 C</span></div>
+            <div class="lane intD" id="laneD"><span class="lanetag">인터뷰 D</span></div>
             <div class="playhead" id="playhead" style="display:none"></div>
           </div>
         </div>
@@ -298,7 +304,7 @@ const S = {
 const $ = s=>document.querySelector(s);
 const el = {
   video:$('#video'), vidwrap:$('#vidwrap'), empty:$('#empty'), overlay:$('#overlay'),
-  ruler:$('#ruler'), laneNar:$('#laneNar'), laneInt:$('#laneInt'),
+  ruler:$('#ruler'), laneNar:$('#laneNar'), laneA:$('#laneA'), laneB:$('#laneB'), laneC:$('#laneC'), laneD:$('#laneD'),
   tlinner:$('#tlinner'), tlscroll:$('#tlscroll'), playhead:$('#playhead'),
   curT:$('#curT'), durT:$('#durT'), playBtn:$('#playBtn'), viewport:$('.viewport'),
 };
@@ -455,15 +461,17 @@ $('#addD').onclick=()=>addSub('interviewD');
 function deleteSub(id){ S.subs=S.subs.filter(s=>s.id!==id); if(S.sel===id){S.sel=null;refreshEditPanel();} renderBlocks(); renderOverlay(); }
 function selectSub(id){ S.sel=id; highlightSel(); refreshEditPanel(); }
 function highlightSel(){
-  [el.laneNar,el.laneInt].forEach(l=>l.querySelectorAll('.block').forEach(b=>{
+  allLanes().forEach(l=>l.querySelectorAll('.block').forEach(b=>{
     b.classList.toggle('sel', +b.dataset.id===S.sel);
   }));
 }
 
+function allLanes(){ return [el.laneNar,el.laneA,el.laneB,el.laneC,el.laneD]; }
+function laneEl(lane){ return {interviewA:el.laneA,interviewB:el.laneB,interviewC:el.laneC,interviewD:el.laneD}[lane]||el.laneNar; }
 function renderBlocks(){
-  [el.laneNar,el.laneInt].forEach(l=>[...l.querySelectorAll('.block')].forEach(b=>b.remove()));
+  allLanes().forEach(l=>[...l.querySelectorAll('.block')].forEach(b=>b.remove()));
   for(const s of S.subs){
-    const lane = s.lane==='narration'?el.laneNar:el.laneInt;
+    const lane = laneEl(s.lane);
     const b=document.createElement('div');
     b.className='block '+styleKey(s)+(S.sel===s.id?' sel':'');
     b.style.left=(s.start*S.pps)+'px';
