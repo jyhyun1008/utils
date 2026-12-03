@@ -6,7 +6,7 @@
 <title>Lyric Video Maker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&family=Gaegu:wght@400;700&family=Noto+Serif+KR:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&family=Gaegu:wght@400;700&family=Noto+Serif+KR:wght@500;700&family=M+PLUS+Rounded+1c:wght@700&family=Zen+Maru+Gothic:wght@700&family=Kiwi+Maru:wght@500&display=swap" rel="stylesheet">
 <style>
   :root{
     --blush:#FFF5F7;
@@ -125,6 +125,8 @@
   .line-row .txt{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .line-row .time{font-size:12px;color:var(--pink-deep);font-family:'Gaegu';text-align:center}
   .line-row select.tag{padding:4px;font-size:11px;border-radius:8px}
+  .line-row.rest{background:#F8F3FC;border-style:dashed;border-color:var(--lav)}
+  .line-row.rest .txt{color:var(--lav);font-family:'Gaegu';letter-spacing:2px}
 
   .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .row.between{justify-content:space-between}
@@ -148,6 +150,8 @@
     width:18px;height:18px;line-height:16px;font-size:12px;color:var(--pink-deep);
     border:1px solid var(--line);display:none}
   .slot.has .clr{display:block}
+  .seg.fit{display:flex;margin-top:5px;padding:2px;gap:2px}
+  .seg.fit button{flex:1;padding:4px 0;font-size:11px}
 
   .seg{display:inline-flex;background:var(--cream);border:1.5px solid var(--line);border-radius:11px;padding:3px;gap:3px}
   .seg button{
@@ -211,7 +215,8 @@
     <div class="panel">
       <h2><span class="dot"></span>2 · 가사</h2>
       <label class="field">한 줄에 가사 한 마디씩</label>
-      <textarea id="lyricsInput" placeholder="첫 줄 가사&#10;둘째 줄 가사&#10;셋째 줄 가사…"></textarea>
+      <textarea id="lyricsInput" placeholder="첫 줄 가사&#10;둘째 줄 가사&#10;&#10;(빈 줄 = 쉼)&#10;셋째 줄 가사…"></textarea>
+      <div class="hint">빈 줄은 <b>쉼</b>이 돼요. 탭하면 가사가 사라지고 ♪만 남아요. 빈 줄이 여러 개 이어져도 쉼은 하나로 쳐요.</div>
       <div class="row" style="margin-top:10px">
         <button class="btn btn-ghost" id="buildLines">↓ 가사 적용 (줄로 나누기)</button>
         <span class="tiny" id="lineCount"></span>
@@ -253,11 +258,7 @@
         <button data-m="sequence">순차</button>
       </div>
       <div class="slots" id="slots"></div>
-      <label class="field" style="margin-top:12px">이미지 맞춤</label>
-      <div class="seg" id="fitSeg">
-        <button data-f="contain" class="on">맞춤 (전체 보이기)</button>
-        <button data-f="cover">채움 (꽉 채우기)</button>
-      </div>
+      <div class="hint">그림마다 아래에서 <b>맞춤</b>(전체 보이기) / <b>채움</b>(꽉 채우기)을 따로 고를 수 있어요.</div>
       <div class="hint" id="imgModeHint">타이밍 목록에서 줄마다 그림(1/2/3)을 직접 고르거나, <b>지속</b>으로 앞 컷을 그대로 이어갈 수 있어요. "자동"이면 이 방식을 따라가요.</div>
     </div>
 
@@ -265,10 +266,17 @@
       <h2><span class="dot"></span>6 · 스타일</h2>
       <label class="field">가사 글꼴</label>
       <select id="fontSel">
-        <option value="'Jua',sans-serif">Jua · 동글동글</option>
-        <option value="'Gowun Dodum',sans-serif">고운돋움 · 정갈</option>
-        <option value="'Gaegu',cursive">개구 · 손글씨</option>
-        <option value="'Noto Serif KR',serif">명조 · 감성</option>
+        <optgroup label="한국어 (일본어는 동글 폰트로 대체)">
+          <option value="'Jua','M PLUS Rounded 1c',sans-serif">Jua · 동글동글</option>
+          <option value="'Gowun Dodum','Zen Maru Gothic',sans-serif">고운돋움 · 정갈</option>
+          <option value="'Gaegu','Kiwi Maru',cursive">개구 · 손글씨</option>
+          <option value="'Noto Serif KR','Kiwi Maru',serif">명조 · 감성</option>
+        </optgroup>
+        <optgroup label="日本語 (한국어는 비슷한 폰트로 대체)">
+          <option value="'M PLUS Rounded 1c','Jua',sans-serif">M PLUS Rounded · まるまる</option>
+          <option value="'Zen Maru Gothic','Gowun Dodum',sans-serif">Zen Maru Gothic · ふんわり</option>
+          <option value="'Kiwi Maru','Gowun Dodum',serif">Kiwi Maru · ころころ</option>
+        </optgroup>
       </select>
       <label class="field" style="margin-top:12px">글자 색</label>
       <div class="swatch-colors" id="textColors"></div>
@@ -320,7 +328,7 @@
         </div>
       </div>
       <div class="stage">
-        <canvas id="cv" width="1280" height="720"></canvas>
+        <canvas id="cv" width="1920" height="1080"></canvas>
         <div class="transport">
           <button class="play" id="playBtn">▶</button>
           <span class="time" id="tlabel">0:00 / 0:00</span>
@@ -342,8 +350,8 @@ const S = {
   bgImage: null,      // Image
   images: [null,null,null], // Image | null
   imgMode: 'random',
-  imgFit: 'contain',
-  font: "'Jua',sans-serif",
+  imgFits: ['contain','contain','contain'], // per slot: 'contain' | 'cover'
+  font: "'Jua','M PLUS Rounded 1c',sans-serif",
   textColor: '#FFFFFF',
   anim: 'fade',
   ratio: '16:9',
@@ -385,45 +393,59 @@ $('#buildLines').addEventListener('click', ()=>{ buildLinesFromText(); });
 $('#lyricsInput').addEventListener('blur', ()=>{ if($('#lyricsInput').value.trim()) buildLinesFromText(); });
 
 function buildLinesFromText(){
-  const raw = $('#lyricsInput').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const all = $('#lyricsInput').value.split('\n').map(s=>s.trim());
+  // blank lines become a single rest line (text ''); runs collapse, leading/trailing dropped
+  const raw = all.filter((s,i)=>s || (i>0 && all[i-1]));
+  while(raw.length && !raw[0]) raw.shift();
+  while(raw.length && !raw[raw.length-1]) raw.pop();
   if(!raw.length){ return false; }
-  // preserve existing times if same text
+  // preserve existing settings for unchanged lines, even if rests were inserted/removed
   const old = S.lines;
-  S.lines = raw.map((t,i)=>{
-    const prev = old[i];
-    const keep = prev && prev.text===t;
-    return {text:t, t:keep?prev.t:null,
-            imgSel:prev?(prev.imgSel||'auto'):'auto',
+  let j = 0;
+  S.lines = raw.map(t=>{
+    let k = j;
+    if(t){ while(k<old.length && k<j+4 && old[k].text!==t) k++; }
+    const prev = (k<old.length && old[k].text===t) ? old[k] : null;
+    if(prev) j = k+1;
+    return {text:t, t:prev?prev.t:null,
+            imgSel:prev?(prev.imgSel||'auto'):(t?'auto':'persist'),
             rand:prev?prev.rand:Math.random(),
-            ox:keep?prev.ox:0, oy:keep?prev.oy:0};
+            ox:prev?prev.ox:0, oy:prev?prev.oy:0};
   });
   renderLines();
-  $('#lineCount').textContent = S.lines.length + '줄';
+  updateLineCount();
   updateNextTap();
+  preloadFonts();
   return true;
+}
+
+function updateLineCount(){
+  const rests = S.lines.filter(l=>!l.text).length;
+  $('#lineCount').textContent = (S.lines.length-rests) + '줄' + (rests?` · 쉼 ${rests}`:'');
 }
 
 function updateNextTap(){
   const i = tapCursor < S.lines.length ? tapCursor : -1;
-  $('#nextTap').innerHTML = '다음 탭: <b>' + (i>=0 ? `${i+1}. ${S.lines[i].text}` : '— 끝 (다시 누르면 처음부터)') + '</b>';
+  $('#nextTap').innerHTML = '다음 탭: <b>' + (i>=0 ? `${i+1}. ${S.lines[i].text||'(쉼)'}` : '— 끝 (다시 누르면 처음부터)') + '</b>';
 }
 
 function renderLines(){
   const wrap = $('#linesList'); wrap.innerHTML='';
   S.lines.forEach((ln,i)=>{
     const row = document.createElement('div');
-    row.className='line-row'; row.dataset.i=i;
+    const rest = !ln.text;
+    row.className='line-row'+(rest?' rest':''); row.dataset.i=i;
     row.innerHTML = `
       <div class="lr-top">
         <div class="num">${i+1}</div>
-        <div class="txt" title="${ln.text}">${ln.text}</div>
+        <div class="txt" title="${ln.text}">${rest?'· · 쉼 · ·':ln.text}</div>
         <input class="time" data-i="${i}" value="${ln.t==null?'—':fmt(ln.t)}" />
         <select class="imgsel" data-i="${i}" title="이 줄에 쓸 그림">
           <option value="auto">자동</option>
           <option value="1">1</option><option value="2">2</option><option value="3">3</option>
           <option value="persist">지속</option>
         </select>
-      </div>
+      </div>${rest?'':`
       <div class="lr-off">
         <label>X</label>
         <input type="range" class="ox" data-i="${i}" min="-60" max="60" step="1" value="${ln.ox||0}">
@@ -431,7 +453,7 @@ function renderLines(){
         <label>Y</label>
         <input type="range" class="oy" data-i="${i}" min="-60" max="60" step="1" value="${ln.oy||0}">
         <input type="number" class="oyn" data-i="${i}" min="-60" max="60" value="${ln.oy||0}">
-      </div>`;
+      </div>`}`;
     wrap.appendChild(row);
     row.querySelector('select.imgsel').value = ln.imgSel||'auto';
   });
@@ -523,8 +545,20 @@ function renderSlots(){
       <span class="slot-label">${slotLabels[i]}</span>
       <span class="clr" data-i="${i}">×</span>`;
     if(!S.images[i]) s.insertAdjacentHTML('afterbegin','＋');
-    wrap.appendChild(s);
+    const cell=document.createElement('div');
+    cell.appendChild(s);
+    cell.insertAdjacentHTML('beforeend',`<div class="seg fit" data-i="${i}">
+      <button data-f="contain" class="${S.imgFits[i]==='contain'?'on':''}">맞춤</button>
+      <button data-f="cover" class="${S.imgFits[i]==='cover'?'on':''}">채움</button></div>`);
+    wrap.appendChild(cell);
   }
+  wrap.querySelectorAll('.seg.fit').forEach(seg=>{
+    seg.addEventListener('click',e=>{
+      if(e.target.tagName!=='BUTTON')return;
+      [...seg.children].forEach(b=>b.classList.toggle('on',b===e.target));
+      S.imgFits[+seg.dataset.i]=e.target.dataset.f;
+    });
+  });
   wrap.querySelectorAll('input[type=file]').forEach(inp=>{
     inp.addEventListener('change',e=>{
       const f=e.target.files[0]; if(!f) return;
@@ -542,15 +576,10 @@ $('#imgMode').addEventListener('click',e=>{
   e.target.classList.add('on');
   S.imgMode=e.target.dataset.m;
 });
-$('#fitSeg').addEventListener('click',e=>{
-  if(e.target.tagName!=='BUTTON')return;
-  [...e.currentTarget.children].forEach(b=>b.classList.remove('on'));
-  e.target.classList.add('on'); S.imgFit=e.target.dataset.f;
-});
 renderSlots();
 
 /* ---------- style ---------- */
-$('#fontSel').addEventListener('change',e=>S.font=e.target.value);
+$('#fontSel').addEventListener('change',e=>{S.font=e.target.value; preloadFonts();});
 const tcWrap=$('#textColors');
 TEXT_COLORS.forEach((c,i)=>{
   const d=document.createElement('div');
@@ -567,7 +596,7 @@ $('#ratioSeg').addEventListener('click',e=>{
   if(e.target.tagName!=='BUTTON')return;
   [...e.currentTarget.children].forEach(b=>b.classList.remove('on'));
   e.target.classList.add('on'); S.ratio=e.target.dataset.r;
-  if(S.ratio==='16:9'){cv.width=1280;cv.height=720;}else{cv.width=720;cv.height=1280;}
+  if(S.ratio==='16:9'){cv.width=1920;cv.height=1080;}else{cv.width=1080;cv.height=1920;}
 });
 $('#patternSeg').addEventListener('click',e=>{
   if(e.target.tagName!=='BUTTON')return;
@@ -586,7 +615,7 @@ function collectSettings(){
     app:'utatsumugi', v:1,
     lyricsText: $('#lyricsInput').value,
     lines: S.lines.map(l=>({text:l.text, t:l.t, imgSel:l.imgSel, rand:l.rand, ox:l.ox, oy:l.oy})),
-    bgGrad:S.bgGrad, pattern:S.pattern, imgMode:S.imgMode, imgFit:S.imgFit,
+    bgGrad:S.bgGrad, pattern:S.pattern, imgMode:S.imgMode, imgFits:S.imgFits,
     font:S.font, textColor:S.textColor, anim:S.anim, ratio:S.ratio, sparkles:S.sparkles,
   };
 }
@@ -595,11 +624,11 @@ function syncControls(){
   const segSel=(id,attr,val)=>[...$(id).children].forEach(b=>b.classList.toggle('on',b.dataset[attr]===val));
   segSel('#patternSeg','p',S.pattern);
   segSel('#imgMode','m',S.imgMode);
-  segSel('#fitSeg','f',S.imgFit);
+  renderSlots();
   segSel('#animMode','a',S.anim);
   segSel('#ratioSeg','r',S.ratio);
   segSel('#sparkleSeg','s',S.sparkles?'on':'off');
-  if(S.ratio==='16:9'){cv.width=1280;cv.height=720;}else{cv.width=720;cv.height=1280;}
+  if(S.ratio==='16:9'){cv.width=1920;cv.height=1080;}else{cv.width=1080;cv.height=1920;}
   $('#fontSel').value=S.font;
   const ci=TEXT_COLORS.indexOf(S.textColor);
   [...$('#textColors').children].forEach((c,i)=>c.classList.toggle('sel',i===ci));
@@ -613,8 +642,15 @@ function applySettings(d){
   if(d.bgGrad!=null) S.bgGrad=d.bgGrad;
   if(d.pattern) S.pattern=d.pattern;
   if(d.imgMode) S.imgMode=d.imgMode;
-  if(d.imgFit) S.imgFit=d.imgFit;
-  if(d.font) S.font=d.font;
+  if(Array.isArray(d.imgFits)) S.imgFits=[0,1,2].map(i=>d.imgFits[i]==='cover'?'cover':'contain');
+  else if(d.imgFit) S.imgFits=[d.imgFit,d.imgFit,d.imgFit];   // older single-setting files
+  if(d.font){
+    // older settings saved e.g. "'Jua',sans-serif" — match by primary family
+    const fam=f=>f.split(',')[0].trim();
+    const opt=[...$('#fontSel').options].find(o=>o.value===d.font)
+           || [...$('#fontSel').options].find(o=>fam(o.value)===fam(d.font));
+    if(opt) S.font=opt.value;
+  }
   if(d.textColor) S.textColor=d.textColor;
   if(d.anim) S.anim=d.anim;
   if(d.ratio) S.ratio=d.ratio;
@@ -623,7 +659,8 @@ function applySettings(d){
   syncControls();
   renderLines();
   tapCursor=0; updateNextTap();
-  $('#lineCount').textContent=S.lines.length+'줄';
+  updateLineCount();
+  preloadFonts();
 }
 $('#saveJson').addEventListener('click',()=>{
   const blob=new Blob([JSON.stringify(collectSettings(),null,2)],{type:'application/json'});
@@ -690,7 +727,7 @@ function resolveImage(idx){
 }
 
 /* ---------- canvas draw ---------- */
-function drawBg(){
+function drawBg(t){
   const W=cv.width,H=cv.height;
   if(S.bgImage){ coverDraw(S.bgImage,0,0,W,H,1); }
   else{
@@ -699,13 +736,15 @@ function drawBg(){
     lg.addColorStop(0,g[0]);lg.addColorStop(.5,g[1]);lg.addColorStop(1,g[2]);
     ctx.fillStyle=lg; ctx.fillRect(0,0,W,H);
   }
-  if(S.pattern!=='none') drawPattern();
+  if(S.pattern!=='none') drawPattern(t);
 }
-function drawPattern(){
+function drawPattern(t){
   const W=cv.width,H=cv.height,pad=Math.max(W,H);
   const step=Math.round(W*0.046);
+  // slow diagonal drift; wraps every `step` so the loop is seamless
+  const v=step/4, dx=(t*v)%step, dy=(t*v*0.5)%step;
   ctx.save();
-  ctx.translate(W/2,H/2);ctx.rotate(-10*Math.PI/180);ctx.translate(-W/2,-H/2);
+  ctx.translate(W/2,H/2);ctx.rotate(-10*Math.PI/180);ctx.translate(-W/2+dx,-H/2+dy);
   if(S.pattern==='grid'){
     ctx.strokeStyle='rgba(255,255,255,.32)';ctx.lineWidth=Math.max(1,W*0.0015);
     for(let x=-pad;x<W+pad;x+=step){ctx.beginPath();ctx.moveTo(x,-pad);ctx.lineTo(x,H+pad);ctx.stroke();}
@@ -750,7 +789,7 @@ function drawImageHandheld(img,t,seed,W,H){
   ctx.save();
   ctx.translate(W/2+offX+swX, H/2+offY+swY);
   ctx.rotate(a);
-  if(S.imgFit==='cover'){
+  if(S.imgFits[S.images.indexOf(img)]==='cover'){
     // overscan so a rotated cover image never shows corner gaps
     const ratio=W/H, ca=Math.abs(Math.cos(a)), sa=Math.abs(Math.sin(a));
     const over=Math.max(ca+sa*ratio, ca+sa/ratio)*1.04;
@@ -766,19 +805,26 @@ function drawImageHandheld(img,t,seed,W,H){
   ctx.restore();
 }
 function wrapText(text,maxW,font){
-  ctx.font=font; const words=text.split(' ');
-  if(words.length===1) return [text];
-  const lines=[];let cur=words[0];
-  for(let i=1;i<words.length;i++){
-    const test=cur+' '+words[i];
-    if(ctx.measureText(test).width>maxW){lines.push(cur);cur=words[i];}else cur=test;
+  ctx.font=font;
+  const lines=[];let cur='';
+  for(const word of text.split(' ')){
+    const test=cur?cur+' '+word:word;
+    if(!cur||ctx.measureText(test).width<=maxW) cur=test;
+    else{lines.push(cur);cur=word;}
+    // no spaces to break on (Japanese): split by character
+    while(ctx.measureText(cur).width>maxW && [...cur].length>1){
+      const ch=[...cur];let n=ch.length-1;
+      while(n>1 && ctx.measureText(ch.slice(0,n).join('')).width>maxW) n--;
+      lines.push(ch.slice(0,n).join('')); cur=ch.slice(n).join('');
+    }
   }
-  lines.push(cur); return lines;
+  if(cur) lines.push(cur);
+  return lines;
 }
 
 function render(){
   const W=cv.width,H=cv.height,t=audio.currentTime||0;
-  drawBg();
+  drawBg(t);
 
   const idx=currentLineIndex(t);
   // illustration layer — blur+fade transitions on appear / disappear / change
@@ -800,8 +846,8 @@ function render(){
     }
   }
 
-  // current lyric line — entrance once, then perpetual floating
-  if(idx>=0){
+  // current lyric line — entrance once, then perpetual floating (rest lines fall through to ♪)
+  if(idx>=0 && S.lines[idx].text){
     const ln=S.lines[idx];
     const chaos = 0.55;   // unified medium randomness
     const oxP=(ln.ox||0)/100*W, oyP=(ln.oy||0)/100*H;   // per-line offset
@@ -881,7 +927,7 @@ function render(){
       });
     });
   } else {
-    // intro / no active line
+    // intro / rest / no active line
     ctx.save();ctx.globalAlpha=0.5;ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.font=`${Math.round(cv.width*0.03)}px 'Jua',sans-serif`;ctx.fillStyle='rgba(255,255,255,.85)';
     ctx.shadowColor='rgba(70,40,55,.4)';ctx.shadowBlur=14;
@@ -955,7 +1001,7 @@ $('#exportBtn').addEventListener('click', async ()=>{
   if(!MediaRecorder.isTypeSupported(mime)) mime='video/webm';
 
   chunks=[];
-  recorder = new MediaRecorder(mixed,{mimeType:mime, videoBitsPerSecond:8_000_000});
+  recorder = new MediaRecorder(mixed,{mimeType:mime, videoBitsPerSecond:16_000_000});
   recorder.ondataavailable=e=>{ if(e.data.size) chunks.push(e.data); };
   recorder.onstop=()=>{
     const blob=new Blob(chunks,{type:'video/webm'});
@@ -983,12 +1029,16 @@ function setExporting(on){
     : '';
 }
 
-/* preload fonts so canvas renders them right away */
-if(document.fonts && document.fonts.load){
-  ['Jua','Gowun Dodum','Gaegu','Noto Serif KR'].forEach(f=>{
-    document.fonts.load(`40px '${f}'`);
+/* preload fonts so canvas renders them right away.
+   Japanese fonts are split into many unicode-range files, so load the ones the lyrics use. */
+function preloadFonts(){
+  if(!document.fonts || !document.fonts.load) return;
+  const sample = S.lines.map(l=>l.text).join('') || '가あア';
+  ['Jua','Gowun Dodum','Gaegu','Noto Serif KR','M PLUS Rounded 1c','Zen Maru Gothic','Kiwi Maru'].forEach(f=>{
+    document.fonts.load(`40px '${f}'`, sample);
   });
 }
+preloadFonts();
 </script>
 </body>
 </html>

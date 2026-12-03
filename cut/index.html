@@ -1,0 +1,1606 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>키리컷 — 브라우저 영상 편집기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Black+Han+Sans&family=Jua&family=Do+Hyeon&family=Gaegu:wght@400;700&family=Nanum+Pen+Script&family=Gugi&family=Dongle:wght@400;700&family=Hi+Melody&family=Yeon+Sung&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f4f4fb; --surface:#ffffff; --surface-2:#f7f7fc; --surface-3:#ececf6; --border:#e2e2f0; --border-2:#d3d3e6;
+  --text:#14142c; --sub:#8585ab; --accent:#5a4ef0; --accent-ink:#ffffff; --accent-soft:rgba(90,78,240,.10);
+  --viewer:#e6e6f1; --danger:#e5484d;
+  --c-video:#4f7cff; --c-image:#f08c3a; --c-text:#d9469b; --c-audio:#22a06b;
+  --clip-alpha:.16; --shadow:0 6px 24px rgba(20,20,60,.10);
+  --playhead:#ff3b6b;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#11111c; --surface:#1a1a29; --surface-2:#202032; --surface-3:#2a2a40; --border:#2b2b42; --border-2:#3a3a56;
+    --text:#ececf8; --sub:#8f8fb3; --accent:#8b80ff; --accent-ink:#14122c; --accent-soft:rgba(139,128,255,.14);
+    --viewer:#0a0a12; --danger:#ff6369;
+    --c-video:#7b9dff; --c-image:#ffa45c; --c-text:#ff6fb8; --c-audio:#46c98d;
+    --clip-alpha:.22; --shadow:0 6px 24px rgba(0,0,0,.4);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#11111c; --surface:#1a1a29; --surface-2:#202032; --surface-3:#2a2a40; --border:#2b2b42; --border-2:#3a3a56;
+  --text:#ececf8; --sub:#8f8fb3; --accent:#8b80ff; --accent-ink:#14122c; --accent-soft:rgba(139,128,255,.14);
+  --viewer:#0a0a12; --danger:#ff6369;
+  --c-video:#7b9dff; --c-image:#ffa45c; --c-text:#ff6fb8; --c-audio:#46c98d;
+  --clip-alpha:.22; --shadow:0 6px 24px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:13px/1.4 "Noto Sans KR",system-ui,-apple-system,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+svg.i{width:16px;height:16px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hidden{display:none!important}
+
+.app{display:grid;grid-template-rows:48px minmax(0,1fr) 6px var(--tl-h,300px);grid-template-columns:minmax(0,1fr);height:100vh}
+header{display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:900;font-size:15px;letter-spacing:-.3px;margin-right:6px;text-decoration:none;color:inherit}
+.brand .logo{width:22px;height:22px;border-radius:7px;background:var(--accent);display:grid;place-items:center;color:var(--accent-ink)}
+.brand .logo svg{width:14px;height:14px}
+.projname{border:1px solid transparent;background:transparent;border-radius:7px;padding:5px 8px;font-weight:700;width:200px}
+.projname:hover,.projname:focus{border-color:var(--border);outline:none;background:var(--surface-2)}
+.sp{flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;border-radius:9px;border:1px solid var(--border);background:var(--surface);font-weight:700;font-size:12.5px;white-space:nowrap;transition:background .12s,border-color .12s}
+.btn:hover{border-color:var(--accent);background:var(--accent-soft)}
+.btn:disabled{opacity:.4;pointer-events:none}
+.btn.icon{width:32px;padding:0;justify-content:center}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.08);background:var(--accent)}
+.btn.sm{height:26px;padding:0 8px;font-size:11.5px;border-radius:7px}
+.btn.sm.icon{width:26px;padding:0}
+.btn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.btn.danger:hover{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger)}
+.sep{width:1px;height:22px;background:var(--border);margin:0 2px}
+
+.main{display:grid;grid-template-columns:240px minmax(0,1fr) 316px;min-height:0}
+.panel{background:var(--surface);min-height:0;display:flex;flex-direction:column}
+.panel h4{margin:0;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--sub)}
+.panel-head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--border);min-height:44px}
+.scroll{overflow:auto;min-height:0;flex:1}
+.scroll::-webkit-scrollbar,.tl-scroll::-webkit-scrollbar{width:10px;height:10px}
+.scroll::-webkit-scrollbar-thumb,.tl-scroll::-webkit-scrollbar-thumb{background:var(--border-2);border-radius:6px;border:2px solid transparent;background-clip:padding-box}
+
+/* bin */
+.bin{border-right:1px solid var(--border)}
+.bin-list{padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:start}
+.mitem{border-radius:9px;overflow:hidden;border:1px solid var(--border);background:var(--surface-2);cursor:grab;position:relative;user-select:none}
+.mitem:hover{border-color:var(--accent)}
+.mitem .th{aspect-ratio:16/10;background:var(--surface-3) center/cover no-repeat;display:grid;place-items:center;color:var(--sub)}
+.mitem .th svg{width:22px;height:22px}
+.mitem .nm{font-size:11px;font-weight:700;padding:4px 6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mitem .meta{font-size:10px;color:var(--sub);padding:0 6px 5px;font-variant-numeric:tabular-nums}
+.mitem .kind{position:absolute;top:5px;left:5px;font-size:9px;font-weight:900;padding:1px 5px;border-radius:5px;color:#fff}
+.mitem .del{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:6px;border:0;background:rgba(0,0,0,.55);color:#fff;display:none;place-items:center;padding:0}
+.mitem .del svg{width:12px;height:12px}
+.mitem:hover .del{display:grid}
+.mitem.missing{opacity:.5}
+.bin-empty{grid-column:1/-1;border:2px dashed var(--border-2);border-radius:12px;padding:22px 12px;text-align:center;color:var(--sub);font-size:12px;line-height:1.7}
+.bin-empty b{color:var(--text)}
+.dropping .bin-empty,.dropping .bin-list{background:var(--accent-soft)}
+
+/* viewer */
+.viewer{background:var(--viewer);display:flex;flex-direction:column;min-width:0;min-height:0}
+.stage-wrap{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;padding:16px;overflow:hidden}
+.stage{position:relative;box-shadow:0 10px 40px rgba(0,0,0,.25);line-height:0;background:#000}
+.stage canvas{width:100%;height:100%;display:block}
+#overlay{position:absolute;inset:0;overflow:visible;pointer-events:none}
+#overlay .bb{fill:none;stroke:var(--accent);stroke-width:1.5}
+#overlay .hd{fill:#fff;stroke:var(--accent);stroke-width:1.5;pointer-events:all}
+#overlay .hd.sc{cursor:nwse-resize}
+#overlay .hd.rt{cursor:grab}
+#overlay .guide{stroke:#ff3bd4;stroke-width:1;stroke-dasharray:4 3}
+.transport{display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--surface);border-top:1px solid var(--border)}
+.tc{font-variant-numeric:tabular-nums;font-weight:700;font-size:13px;min-width:92px}
+.tc small{color:var(--sub);font-weight:500}
+.play{width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--accent-ink);border:0;display:grid;place-items:center}
+.play svg{width:16px;height:16px;fill:currentColor;stroke:none}
+.rec{display:none;align-items:center;gap:8px;position:absolute;top:24px;left:50%;transform:translateX(-50%);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:6px 8px 6px 14px;box-shadow:var(--shadow);z-index:10;line-height:1.3;font-weight:700}
+.rec.on{display:flex}
+.rec .dot{width:9px;height:9px;border-radius:50%;background:var(--danger);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.25}}
+.rec .bar{width:140px;height:5px;border-radius:3px;background:var(--surface-3);overflow:hidden}
+.rec .bar i{display:block;height:100%;background:var(--accent);width:0}
+
+/* inspector */
+.insp{border-left:1px solid var(--border)}
+.sect{padding:12px 14px;border-bottom:1px solid var(--border)}
+.sect h5{margin:0 0 10px;font-size:11px;font-weight:800;letter-spacing:.05em;color:var(--sub);display:flex;align-items:center;gap:6px}
+.sect h5 .sp{flex:1}
+.row{display:flex;align-items:center;gap:8px;margin-bottom:8px;min-height:26px}
+.row:last-child{margin-bottom:0}
+.row > label{width:64px;flex-shrink:0;font-size:12px;color:var(--sub);font-weight:600}
+.row input[type=range]{flex:1;min-width:0;accent-color:var(--accent)}
+.num{width:62px;height:26px;border:1px solid var(--border);background:var(--surface-2);border-radius:7px;padding:0 6px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
+.num:focus,.inp:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
+.inp,select{height:28px;border:1px solid var(--border);background:var(--surface-2);border-radius:7px;padding:0 8px;font-size:12px;min-width:0}
+select{padding-right:4px}
+.grow{flex:1}
+textarea{width:100%;border:1px solid var(--border);background:var(--surface-2);border-radius:9px;padding:8px 10px;resize:vertical;min-height:64px;font-size:14px;line-height:1.5}
+input[type=color]{width:30px;height:26px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);padding:2px;cursor:pointer}
+input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
+.kf{width:22px;height:22px;border:0;background:transparent;color:var(--sub);display:grid;place-items:center;padding:0;border-radius:6px}
+.kf svg{width:13px;height:13px}
+.kf:hover{background:var(--surface-3)}
+.kf.has{color:var(--accent)}
+.kf.on svg{fill:var(--accent);stroke:var(--accent)}
+.seg{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;flex:1}
+.seg button{flex:1;border:0;background:var(--surface-2);height:26px;font-size:11.5px;font-weight:700;padding:0 4px}
+.seg button+button{border-left:1px solid var(--border)}
+.seg button.on{background:var(--accent);color:var(--accent-ink)}
+.hint{font-size:11.5px;color:var(--sub);line-height:1.6}
+.hint kbd,.keys kbd{font:700 10.5px ui-monospace,monospace;border:1px solid var(--border-2);border-bottom-width:2px;border-radius:5px;padding:0 4px;background:var(--surface-2);color:var(--text)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;font-size:11.5px;color:var(--sub);align-items:center}
+.keys span:nth-child(odd){text-align:right}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.preset{border:1.5px solid var(--border);border-radius:9px;background:var(--surface-2);padding:0;overflow:hidden;text-align:left}
+.preset:hover{border-color:var(--border-2)}
+.preset.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.preset canvas{display:block;width:100%;aspect-ratio:16/7;background:#4a4f63}
+.preset span{display:block;font-size:11px;font-weight:700;padding:4px 7px}
+.spk{display:flex;gap:6px;flex-wrap:wrap}
+.spk button{display:flex;align-items:center;gap:5px;height:26px;padding:0 9px 0 6px;border-radius:999px;border:1.5px solid var(--border);background:var(--surface-2);font-size:11.5px;font-weight:700}
+.spk button i{width:12px;height:12px;border-radius:50%}
+.spk button.on{border-color:var(--accent)}
+.insp-empty{padding:28px 18px;color:var(--sub);text-align:center;line-height:1.7}
+
+/* splitter */
+.split{background:var(--surface);border-top:1px solid var(--border);cursor:ns-resize;position:relative}
+.split::after{content:"";position:absolute;left:50%;top:1px;width:36px;height:3px;border-radius:2px;background:var(--border-2);transform:translateX(-50%)}
+
+/* timeline */
+.tl{background:var(--surface);display:flex;flex-direction:column;min-height:0;border-top:1px solid var(--border)}
+.tl-bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--border)}
+.tl-bar .zoom{display:flex;align-items:center;gap:6px;margin-left:auto;color:var(--sub)}
+.tl-bar input[type=range]{width:120px;accent-color:var(--accent)}
+.tl-scroll{flex:1;overflow:auto;position:relative;min-height:0}
+.tl-inner{position:relative;min-width:100%}
+.ruler{position:sticky;top:0;z-index:20;height:24px;display:flex;background:var(--surface)}
+.ruler .corner{position:sticky;left:0;z-index:2;width:var(--hw);flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);border-bottom:1px solid var(--border)}
+.ruler .marks{position:relative;flex:1;border-bottom:1px solid var(--border);cursor:pointer;overflow:hidden}
+.ruler .tk{position:absolute;bottom:0;width:1px;background:var(--border-2);height:6px}
+.ruler .tk.big{height:11px}
+.ruler .tk span{position:absolute;left:4px;bottom:9px;font-size:10px;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
+.track{display:flex;border-bottom:1px solid var(--border);position:relative}
+.track.v{height:58px}.track.a{height:48px}
+.track.sepline{border-bottom:2px solid var(--border-2)}
+.th-head{position:sticky;left:0;z-index:15;width:var(--hw);flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);display:flex;align-items:center;gap:2px;padding:0 6px}
+.th-head b{font-size:11px;font-weight:900;width:24px;color:var(--sub)}
+.th-head .kf{width:24px;height:24px}
+.th-head .kf.off{color:var(--danger)}
+.lane{position:relative;flex:1;background:var(--surface-2)}
+.lane.hot{background:var(--accent-soft)}
+.track.off .lane{opacity:.45}
+.clip{position:absolute;top:3px;bottom:3px;border-radius:7px;overflow:hidden;cursor:grab;user-select:none;
+  --c:var(--c-video);background:color-mix(in srgb,var(--c) calc(var(--clip-alpha)*100%),var(--surface));border:1.5px solid color-mix(in srgb,var(--c) 55%,transparent)}
+.clip.image{--c:var(--c-image)}.clip.text{--c:var(--c-text)}.clip.audio{--c:var(--c-audio)}
+.clip.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent);z-index:5}
+.clip.blade{cursor:crosshair}
+.clip .thumbs{position:absolute;inset:0;display:flex;opacity:.85;pointer-events:none}
+.clip .thumbs i{flex-shrink:0;height:100%;background:center/cover no-repeat}
+.clip canvas.wave{position:absolute;left:0;bottom:0;width:100%;height:60%;pointer-events:none}
+.clip .lbl{position:absolute;left:6px;top:3px;right:6px;font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:2;color:var(--text)}
+.clip.video .lbl,.clip.image .lbl{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.85)}
+.clip .txt{position:absolute;left:6px;right:6px;top:19px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:.85}
+.clip .eh{position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:3}
+.clip .eh.l{left:0}.clip .eh.r{right:0}
+.clip .eh:hover{background:color-mix(in srgb,var(--accent) 40%,transparent)}
+.clip .tr{position:absolute;top:0;bottom:0;pointer-events:none;z-index:1}
+.clip .tr.in{left:0;background:linear-gradient(to bottom right,rgba(0,0,0,.28) 50%,transparent 50%)}
+.clip .tr.out{right:0;background:linear-gradient(to bottom left,rgba(0,0,0,.28) 50%,transparent 50%)}
+.clip .kfd{position:absolute;bottom:3px;width:7px;height:7px;background:var(--accent);transform:translateX(-50%) rotate(45deg);pointer-events:none;z-index:2;border:1px solid #fff}
+.clip.missing{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--danger) 25%,transparent) 0 6px,transparent 6px 12px)}
+.playhead{position:absolute;top:0;bottom:0;width:0;z-index:18;pointer-events:none}
+.playhead::before{content:"";position:absolute;top:0;bottom:0;left:-1px;width:2px;background:var(--playhead)}
+.playhead::after{content:"";position:absolute;top:0;left:-6px;border:6px solid transparent;border-top:8px solid var(--playhead)}
+.snapline{position:absolute;top:0;bottom:0;width:1px;background:#ffcc00;z-index:17;pointer-events:none;display:none}
+.add-track{display:flex;gap:6px;padding:6px 8px;position:sticky;left:0;width:max-content}
+
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(10,10,25,.45);display:none;align-items:center;justify-content:center;z-index:100}
+.modal.on{display:flex}
+.modal .box{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);width:min(560px,92vw);max-height:86vh;display:flex;flex-direction:column}
+.modal .box > header{border-radius:14px 14px 0 0;height:48px;font-weight:800}
+.modal .body{padding:14px;overflow:auto}
+.modal .foot{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--border)}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:10px;font-weight:700;opacity:0;transition:.2s;pointer-events:none;z-index:200}
+.toast.on{opacity:1;transform:translateX(-50%)}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <a class="brand" href="../"><span class="logo"><svg class="i" viewBox="0 0 24 24"><path d="M6 3l12 18M18 3L6 21"/><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/></svg></span>키리컷</a>
+    <input class="projname" id="projName" spellcheck="false" title="프로젝트 이름 (내보낼 때 파일명)">
+    <div class="sp"></div>
+    <button class="btn icon" id="undoBtn" title="실행 취소 (⌘Z)"><svg class="i" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+    <button class="btn icon" id="redoBtn" title="다시 실행 (⇧⌘Z)"><svg class="i" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+    <div class="sep"></div>
+    <button class="btn icon" id="themeBtn" title="테마"></button>
+    <button class="btn" id="newBtn" title="새 프로젝트"><svg class="i" viewBox="0 0 24 24"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2zM12 11v6M9 14h6"/></svg>새로</button>
+    <button class="btn" id="pngBtn" title="현재 프레임을 PNG로 저장 (썸네일용)"><svg class="i" viewBox="0 0 24 24"><path d="M15 8h.01"/><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 16l5-5c.93-.9 2.07-.9 3 0l5 5"/><path d="M14 14l1-1c.93-.9 2.07-.9 3 0l3 3"/></svg>프레임</button>
+    <button class="btn primary" id="exportBtn"><svg class="i" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12"/></svg>내보내기</button>
+  </header>
+
+  <div class="main">
+    <section class="panel bin" id="bin">
+      <div class="panel-head"><h4>미디어</h4><div class="sp"></div>
+        <button class="btn sm" id="importBtn"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>가져오기</button>
+      </div>
+      <div class="scroll"><div class="bin-list" id="binList"></div></div>
+      <input type="file" id="fileInput" multiple accept="video/*,image/*,audio/*" hidden>
+    </section>
+
+    <section class="viewer">
+      <div class="stage-wrap" id="stageWrap">
+        <div class="stage" id="stage">
+          <canvas id="cv"></canvas>
+          <svg id="overlay"></svg>
+        </div>
+        <div class="rec" id="recBox"><span class="dot"></span><span id="recMsg">내보내는 중…</span><span class="bar"><i id="recBar"></i></span>
+          <button class="btn sm" id="recStop">중지</button></div>
+      </div>
+      <div class="transport">
+        <button class="btn sm icon" id="toStart" title="처음으로 (Home)"><svg class="i" viewBox="0 0 24 24"><path d="M20 5v14l-12-7zM4 5v14"/></svg></button>
+        <button class="btn sm icon" id="stepBack" title="한 프레임 뒤로 (←)"><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button class="play" id="playBtn" title="재생/정지 (Space)"></button>
+        <button class="btn sm icon" id="stepFwd" title="한 프레임 앞으로 (→)"><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="btn sm icon" id="toEnd" title="끝으로 (End)"><svg class="i" viewBox="0 0 24 24"><path d="M4 5v14l12-7zM20 5v14"/></svg></button>
+        <div class="tc" style="margin-left:8px"><span id="curT">00:00.00</span> <small>/ <span id="durT">00:00.00</span></small></div>
+        <div class="sp"></div>
+        <span class="hint" id="resLabel"></span>
+      </div>
+    </section>
+
+    <section class="panel insp">
+      <div class="panel-head"><h4 id="inspTitle">프로젝트</h4></div>
+      <div class="scroll" id="insp"></div>
+    </section>
+  </div>
+
+  <div class="split" id="split"></div>
+
+  <section class="tl">
+    <div class="tl-bar">
+      <button class="btn sm on" id="toolSel" title="선택 도구 (A)"><svg class="i" viewBox="0 0 24 24"><path d="M7 7l10 3.5-4.5 1.5L11 16.5z"/><path d="M13 13l5 5"/></svg>선택</button>
+      <button class="btn sm" id="toolBlade" title="블레이드 도구 (B) — 클릭한 위치에서 자르기"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.6 8.6L20 18M8.6 15.4L20 6"/></svg>블레이드</button>
+      <div class="sep"></div>
+      <button class="btn sm" id="splitBtn" title="플레이헤드에서 자르기 (⌘B)"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M8 7l-4 5 4 5M16 7l4 5-4 5"/></svg>자르기</button>
+      <button class="btn sm" id="delBtn" title="삭제 (Delete) · 틈 메우며 삭제 (⇧Delete)"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>삭제</button>
+      <button class="btn sm" id="dupBtn" title="복제 (⌘D)"><svg class="i" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>복제</button>
+      <div class="sep"></div>
+      <button class="btn sm" id="addTextBtn" title="자막 추가 (T)"><svg class="i" viewBox="0 0 24 24"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg>자막</button>
+      <button class="btn sm" id="bulkBtn" title="여러 줄을 한 번에 자막으로"><svg class="i" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M5 6v.01M5 12v.01M5 18v.01"/></svg>자막 일괄 입력</button>
+      <div class="sep"></div>
+      <button class="btn sm on" id="snapBtn" title="스냅 (N)"><svg class="i" viewBox="0 0 24 24"><path d="M5 13V7a7 7 0 0 1 14 0v6M5 13h4M15 13h4M9 13V7a3 3 0 0 1 6 0v6M5 17h4M15 17h4"/></svg>스냅</button>
+      <div class="zoom"><svg class="i" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M7 10h6M21 21l-6-6"/></svg>
+        <input type="range" id="zoom" min="0" max="100" value="40">
+        <button class="btn sm" id="fitBtn" title="전체 보기 (⇧Z)">맞춤</button>
+      </div>
+    </div>
+    <div class="tl-scroll" id="tlScroll">
+      <div class="tl-inner" id="tlInner" style="--hw:96px">
+        <div class="ruler"><div class="corner"></div><div class="marks" id="ruler"></div></div>
+        <div id="tracks"></div>
+        <div class="add-track">
+          <button class="btn sm" id="addV"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>비디오 트랙</button>
+          <button class="btn sm" id="addA"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>오디오 트랙</button>
+        </div>
+        <div class="playhead" id="playhead"></div>
+        <div class="snapline" id="snapline"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="modal" id="exportModal"><div class="box">
+  <header><span>내보내기</span><div class="sp"></div><button class="btn sm icon" data-close><svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></header>
+  <div class="body">
+    <div class="row"><label>범위</label><div class="seg" id="expRange"><button data-v="all" class="on">전체</button><button data-v="sel">선택한 클립 구간</button></div></div>
+    <div class="row"><label>화질</label><div class="seg" id="expQ"><button data-v="8">보통</button><button data-v="16" class="on">높음</button><button data-v="30">최고</button></div></div>
+    <div class="row"><label>형식</label><span class="hint" id="expFmt"></span></div>
+    <p class="hint" style="margin:10px 0 0">실시간으로 재생하면서 녹화하는 방식이라 영상 길이만큼 걸려요. 내보내는 동안에는 <b>이 탭을 화면에 띄워 두세요</b> (다른 탭으로 가면 프레임이 멈춰요).</p>
+  </div>
+  <div class="foot"><button class="btn" data-close>취소</button><button class="btn primary" id="expGo">시작</button></div>
+</div></div>
+
+<div class="modal" id="bulkModal"><div class="box">
+  <header><span>자막 일괄 입력</span><div class="sp"></div><button class="btn sm icon" data-close><svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></header>
+  <div class="body">
+    <textarea id="bulkText" rows="10" placeholder="한 줄 = 자막 하나&#10;빈 줄은 건너뛰어요&#10;줄 안에서 줄바꿈하려면 / 를 쓰세요 (예: 첫줄/둘째줄)&#10;&#10;화자 자막은 '이름: 대사' 형식으로 쓰면 화자가 자동으로 지정돼요"></textarea>
+    <div class="row" style="margin-top:10px"><label>프리셋</label><select id="bulkPreset" class="grow"></select></div>
+    <div class="row"><label>길이</label><input class="num" id="bulkDur" type="number" step="0.1" min="0.3" value="2.0"><span class="hint">초씩, 플레이헤드부터 이어 붙여요</span></div>
+  </div>
+  <div class="foot"><button class="btn" data-close>취소</button><button class="btn primary" id="bulkGo">추가</button></div>
+</div></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   키리컷 — canvas compositor + track timeline.
+   Preview and export draw through the same render(t) onto the same canvas,
+   so what you see is exactly what gets recorded.
+   ===================================================================== */
+
+const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const ease=p=>p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2;
+const deepClone=o=>JSON.parse(JSON.stringify(o));
+function fmtTC(t){ t=Math.max(0,t); const m=Math.floor(t/60), s=t-m*60; return String(m).padStart(2,'0')+':'+s.toFixed(2).padStart(5,'0'); }
+function fmtDur(t){ if(!isFinite(t))return ''; const m=Math.floor(t/60), s=Math.floor(t%60); return m+':'+String(s).padStart(2,'0'); }
+function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('on'),1800); }
+const ICON={
+  eye:'<svg class="i" viewBox="0 0 24 24"><path d="M10 12a2 2 0 1 0 4 0 2 2 0 0 0-4 0"/><path d="M21 12c-2.4 4-5.4 6-9 6s-6.6-2-9-6c2.4-4 5.4-6 9-6s6.6 2 9 6"/></svg>',
+  eyeOff:'<svg class="i" viewBox="0 0 24 24"><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A9 9 0 0 1 12 5c3.6 0 6.6 2 9 6-.7 1.2-1.5 2.2-2.3 3.1M16.7 16.7C15.2 17.6 13.6 18 12 18c-3.6 0-6.6-2-9-6 1.2-2.1 2.6-3.6 4.3-4.7M3 3l18 18"/></svg>',
+  vol:'<svg class="i" viewBox="0 0 24 24"><path d="M15 8a5 5 0 0 1 0 8M17.7 5a9 9 0 0 1 0 14M6 15H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h2l3.5-4.5A.8.8 0 0 1 11 5v14a.8.8 0 0 1-1.5.5z"/></svg>',
+  mute:'<svg class="i" viewBox="0 0 24 24"><path d="M6 15H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h2l3.5-4.5A.8.8 0 0 1 11 5v14a.8.8 0 0 1-1.5.5zM16 10l4 4m0-4l-4 4"/></svg>',
+  x:'<svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+  dia:'<svg class="i" viewBox="0 0 24 24"><path d="M12 3l9 9-9 9-9-9z"/></svg>',
+  film:'<svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 4v16M16 4v16M4 8h4M4 16h4M4 12h16M16 8h4M16 16h4"/></svg>',
+  music:'<svg class="i" viewBox="0 0 24 24"><path d="M3 17a3 3 0 1 0 6 0 3 3 0 0 0-6 0M13 17a3 3 0 1 0 6 0 3 3 0 0 0-6 0M9 17V4h10v13M9 8h10"/></svg>',
+  sun:'<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M3 12h1M12 3v1M20 12h1M12 20v1M5.6 5.6l.7.7M18.4 5.6l-.7.7M17.7 17.7l.7.7M6.3 17.7l-.7.7"/></svg>',
+  moon:'<svg class="i" viewBox="0 0 24 24"><path d="M12 3h.4a7.5 7.5 0 0 0 8.6 11.7A9 9 0 1 1 12 3z"/></svg>',
+  auto:'<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>',
+  play:'<svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>',
+  pause:'<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
+};
+
+/* ============================ theme ============================ */
+const THEMES=['auto','light','dark'];
+function applyTheme(){
+  const m=localStorage.getItem('kcut_theme')||'auto';
+  if(m==='auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme=m;
+  $('#themeBtn').innerHTML=ICON[m==='auto'?'auto':m==='light'?'sun':'moon'];
+  $('#themeBtn').title='테마: '+({auto:'시스템 설정 따라가기',light:'라이트',dark:'다크'})[m];
+  $$('.preset canvas').length && renderPresetThumbs();
+}
+$('#themeBtn').onclick=()=>{ const m=localStorage.getItem('kcut_theme')||'auto'; localStorage.setItem('kcut_theme',THEMES[(THEMES.indexOf(m)+1)%3]); applyTheme(); };
+applyTheme();
+
+/* ============================ fonts ============================ */
+const FONTS=[
+  {f:'Noto Sans KR',n:'노토 산스'},{f:'Black Han Sans',n:'검은고딕'},{f:'Jua',n:'주아'},{f:'Do Hyeon',n:'도현'},
+  {f:'Gaegu',n:'개구'},{f:'Nanum Pen Script',n:'나눔손글씨 펜'},{f:'Gugi',n:'구기'},{f:'Dongle',n:'동글'},
+  {f:'Hi Melody',n:'하이멜로디'},{f:'Yeon Sung',n:'연성'},{f:'Gowun Dodum',n:'고운돋움'},
+];
+function fontList(){ const fams=[...new Set((P.fonts||[]).flatMap(f=>f.families||[]))].filter(f=>!FONTS.some(x=>x.f===f)); return [...FONTS, ...fams.map(f=>({f,n:f+' (웹폰트)'}))]; }
+/* Web fonts. Accepts:
+   1) an @font-face snippet (what 눈누 gives you) — one or more blocks
+   2) a stylesheet URL (Google Fonts css2 link, or any .css with @font-face)
+   3) a direct font file URL (.woff2/.woff/.ttf/.otf) */
+function parseFontFaces(css){
+  const out=[];
+  for(const blk of css.match(/@font-face\s*{[^}]*}/gi)||[]){
+    const fam=(blk.match(/font-family\s*:\s*(['"]?)([^;'"]+)\1/i)||[])[2]?.trim();
+    const src=(blk.match(/src\s*:\s*([^;]+)/i)||[])[1];
+    const w=(blk.match(/font-weight\s*:\s*([^;]+)/i)||[])[1]?.trim();
+    const ur=(blk.match(/unicode-range\s*:\s*([^;]+)/i)||[])[1]?.trim();
+    if(fam&&src) out.push({family:fam,src:src.trim(),weight:w||'normal',unicodeRange:ur});
+  }
+  return out;
+}
+async function loadFaces(faces){
+  const ok=[];
+  await Promise.all(faces.map(async f=>{
+    try{ const d={weight:f.weight}; if(f.unicodeRange) d.unicodeRange=f.unicodeRange;
+      const ff=new FontFace(f.family,f.src,d); document.fonts.add(ff);
+      if(!f.unicodeRange) await ff.load();   // subsetted faces (Google) load lazily per glyph range
+      ok.push(f.family);
+    }catch(e){ console.warn('font',f.family,e); }
+  }));
+  return [...new Set(ok)];
+}
+async function resolveWebFont(input){
+  input=input.trim();
+  if(/@font-face/i.test(input)){
+    const faces=parseFontFaces(input); if(!faces.length) throw new Error('@font-face를 읽지 못했어요');
+    const fams=await loadFaces(faces); if(!fams.length) throw new Error('폰트 파일을 받지 못했어요 (CORS 확인)');
+    return {css:input, families:fams};
+  }
+  if(!/^https?:\/\//i.test(input)) throw new Error('URL이나 @font-face 코드를 넣어 주세요');
+  if(/\.(woff2?|ttf|otf)(\?|#|$)/i.test(input)){
+    const fam=decodeURIComponent(input.split('/').pop().split(/[?#]/)[0]).replace(/\.[^.]+$/,'')||'WebFont';
+    const fams=await loadFaces([{family:fam,src:`url("${input}")`,weight:'normal'}]);
+    if(!fams.length) throw new Error('폰트를 불러오지 못했어요 (CORS 확인)');
+    return {url:input, families:fams};
+  }
+  // stylesheet: fetch it to learn the family names, rewrite relative urls to absolute
+  const res=await fetch(input); if(!res.ok) throw new Error('CSS를 받지 못했어요 ('+res.status+')');
+  let css=await res.text();
+  css=css.replace(/url\((['"]?)([^'")]+)\1\)/g,(m,q,u)=>`url("${new URL(u,input).href}")`);
+  const faces=parseFontFaces(css); if(!faces.length) throw new Error('이 CSS에는 @font-face가 없어요');
+  const fams=await loadFaces(faces); if(!fams.length) throw new Error('폰트를 불러오지 못했어요');
+  return {css, families:fams, from:input};
+}
+async function addWebFont(input){
+  try{
+    const f=await resolveWebFont(input);
+    P.fonts=(P.fonts||[]).filter(x=>!(x.families||[]).some(n=>f.families.includes(n)));
+    P.fonts.push(f); changed(); requestRender(); renderInspector();
+    toast('폰트 추가: '+f.families.join(', ')); return f;
+  }catch(e){ toast(e.message||'폰트를 불러오지 못했어요'); return null; }
+}
+async function restoreFonts(){
+  for(const f of P.fonts||[]){
+    try{ if(f.css) await loadFaces(parseFontFaces(f.css)); else if(f.url) await loadFaces([{family:f.families[0],src:`url("${f.url}")`,weight:'normal'}]); }catch(e){}
+  }
+  requestRender();
+}
+function webFontUI(){
+  return `<textarea id="fontIn" rows="2" style="min-height:44px;font:11.5px/1.45 ui-monospace,monospace" placeholder="눈누 @font-face 코드, Google Fonts 링크, 또는 .woff2 주소"></textarea>
+    <div class="row" style="margin-top:6px"><button class="btn sm" id="fontAdd">웹폰트 추가</button><span class="hint">눈누에서 '웹폰트로 사용' 코드를 통째로 붙여넣으면 돼요</span></div>`;
+}
+function bindWebFontUI(){ const b=$('#fontAdd'); if(!b) return; b.onclick=async()=>{ const v=$('#fontIn').value; if(!v.trim()) return; b.disabled=true; const f=await addWebFont(v); b.disabled=false; if(f){ const c=selClip(); if(c?.type==='text'){ c.st.font=f.families[0]; changed(); renderInspector(); ensureTextFonts(); } } }; }
+document.fonts.addEventListener?.('loadingdone',()=>{ requestRender(); renderPresetThumbs(); });
+async function ensureTextFonts(){
+  const jobs=[];
+  for(const c of P.clips) if(c.type==='text'){
+    const st=c.st, s=(c.text||'')+(c.sub||'')+(speakerOf(c)?.name||'')+'가A';
+    jobs.push(document.fonts.load(`${st.weight||900} 40px "${st.font}"`, s).catch(()=>{}));
+  }
+  await Promise.all(jobs);
+}
+
+/* ============================ text presets ============================ */
+/* Each preset = default style + default transform. Drawing lives in drawText(). */
+const PRESETS={
+  basic:   {n:'기본 자막', text:'자막을 입력하세요', st:{font:'Noto Sans KR',weight:900,size:64,fill1:'#ffffff',fill2:'#ffffff',stroke:'#111111',strokeW:7,stroke2:'#000000',stroke2W:0,shadow:10,accent:'#ffffff',align:'center',anim:'none'}, p:{x:0,y:.36}},
+  speaker: {n:'화자 자막', text:'대사를 입력하세요', st:{font:'Noto Sans KR',weight:900,size:60,fill1:'#ffffff',fill2:null,stroke:null,strokeW:6,stroke2:'#ffffff',stroke2W:0,shadow:10,accent:null,align:'center',anim:'none'}, p:{x:0,y:.36}},
+  impact:  {n:'임팩트', text:'대박!!', st:{font:'Black Han Sans',weight:400,size:130,fill1:'#fff56b',fill2:'#ff9a00',stroke:'#4a1600',strokeW:9,stroke2:'#ffffff',stroke2W:7,shadow:16,accent:'#ffffff',align:'center',anim:'pop'}, p:{x:0,y:0,rot:-4}},
+  tsukkomi:{n:'츳코미', text:'아니 그게 아니잖아', st:{font:'Jua',weight:400,size:58,fill1:'#ffffff',fill2:'#ffffff',stroke:'#ff3d7f',strokeW:7,stroke2:'#ffffff',stroke2W:4,shadow:8,accent:'#ff3d7f',align:'center',anim:'pop'}, p:{x:.27,y:-.27,rot:7}},
+  inner:   {n:'속마음', text:'(속으로 생각하는 중…)', st:{font:'Nanum Pen Script',weight:400,size:76,fill1:'#ffffff',fill2:'#dce6ff',stroke:'#47557f',strokeW:5,stroke2:'#000000',stroke2W:0,shadow:14,accent:'#ffffff',align:'center',anim:'float'}, p:{x:0,y:.36,opacity:92}},
+  translate:{n:'번역 2단', text:'번역된 자막', sub:'原文のセリフ', st:{font:'Noto Sans KR',weight:900,size:62,fill1:'#ffffff',fill2:'#ffffff',stroke:'#111111',strokeW:7,stroke2:'#000000',stroke2W:0,shadow:10,accent:'#ffe27a',align:'center',anim:'none'}, p:{x:0,y:.35}},
+  title:   {n:'상단 타이틀', text:'【키리누키】 오늘의 하이라이트', st:{font:'Noto Sans KR',weight:900,size:42,fill1:'#ffffff',fill2:'#ffffff',stroke:'#000000',strokeW:0,stroke2:'#000000',stroke2W:0,shadow:0,accent:'#ff4f9a',align:'left',anim:'slide'}, p:{x:-.47,y:-.41}},
+  bubble:  {n:'말풍선', text:'에엣?!', st:{font:'Jua',weight:400,size:52,fill1:'#222222',fill2:'#222222',stroke:'#222222',strokeW:0,stroke2:'#000000',stroke2W:0,shadow:10,accent:'#ffffff',align:'center',anim:'pop'}, p:{x:.28,y:-.22}},
+  niconico:{n:'흐르는 코멘트', text:'ㅋㅋㅋㅋㅋㅋㅋ', st:{font:'Noto Sans KR',weight:700,size:54,fill1:'#ffffff',fill2:'#ffffff',stroke:'#000000',strokeW:3,stroke2:'#000000',stroke2W:0,shadow:0,accent:'#ffffff',align:'center',anim:'none'}, p:{x:0,y:-.32}},
+  credit:  {n:'출처 표기', text:'출처: 채널명 / YouTube', st:{font:'Noto Sans KR',weight:700,size:26,fill1:'#ffffff',fill2:'#ffffff',stroke:'#000000',strokeW:0,stroke2:'#000000',stroke2W:0,shadow:0,accent:'#000000',align:'right',anim:'none'}, p:{x:.47,y:.44}},
+};
+const ANIMS={none:'없음',pop:'팝',slide:'슬라이드',type:'타자기',float:'둥실',shake:'흔들림'};
+const TRANS={none:'없음',fade:'페이드',blur:'가우시안',flash:'화이트 플래시',zoom:'줌 블러'};
+const DEFAULT_SPEAKERS=[{id:'s1',name:'화자1',color:'#2f9bff'},{id:'s2',name:'화자2',color:'#ff5fa2'},{id:'s3',name:'화자3',color:'#22b877'},{id:'s4',name:'화자4',color:'#9a5fff'}];
+
+/* ============================ project state ============================ */
+function newProject(){
+  return { v:1, name:'새 키리누키', w:1920, h:1080, fps:30, bg:'#000000',
+    tracks:[{id:'v1',kind:'v'},{id:'v2',kind:'v'},{id:'v3',kind:'v'},{id:'a1',kind:'a'},{id:'a2',kind:'a'}],
+    clips:[], media:[], speakers:deepClone(DEFAULT_SPEAKERS), lastPreset:'basic', fonts:[] };
+}
+let P=newProject();
+const S={ t:0, playing:false, sel:null, tool:'sel', snap:true, pps:60, exporting:false, dirtyTL:true };
+const M=new Map(); // mediaId -> runtime {url, kind, el(img), dur, w, h, thumbs[], peaks, ready}
+
+const trackById=id=>P.tracks.find(t=>t.id===id);
+const clipById=id=>P.clips.find(c=>c.id===id);
+const selClip=()=>S.sel?clipById(S.sel):null;
+const clipEnd=c=>c.start+c.dur;
+const projDur=()=>P.clips.reduce((m,c)=>Math.max(m,clipEnd(c)),0);
+const speakerOf=c=>c.type==='text'&&c.preset==='speaker'?P.speakers.find(s=>s.id===c.speaker)||P.speakers[0]:null;
+const visTracks=()=>P.tracks.filter(t=>t.kind==='v');   // index 0 = bottom layer
+const audTracks=()=>P.tracks.filter(t=>t.kind==='a');
+function trackLabel(t){ const list=t.kind==='v'?visTracks():audTracks(); return (t.kind==='v'?'V':'A')+(list.indexOf(t)+1); }
+
+/* ============================ history ============================ */
+let undoStack=[], redoStack=[], histBase=JSON.stringify(P), groupTimer=null;
+function changed(opts={}){
+  if(!groupTimer){ undoStack.push(histBase); if(undoStack.length>150) undoStack.shift(); redoStack=[]; }
+  clearTimeout(groupTimer);
+  groupTimer=setTimeout(closeGroup, opts.instant?0:450);
+  scheduleSave(); S.dirtyTL=true; requestRender(); updateUndoBtns();
+}
+function closeGroup(){ clearTimeout(groupTimer); groupTimer=null; histBase=JSON.stringify(P); }
+function undo(){ if(groupTimer) closeGroup(); if(!undoStack.length) return; redoStack.push(JSON.stringify(P)); P=JSON.parse(undoStack.pop()); afterHistory(); }
+function redo(){ if(groupTimer) closeGroup(); if(!redoStack.length) return; undoStack.push(JSON.stringify(P)); P=JSON.parse(redoStack.pop()); afterHistory(); }
+function afterHistory(){ histBase=JSON.stringify(P); if(S.sel&&!clipById(S.sel)) S.sel=null; scheduleSave(); fullRefresh(); }
+function updateUndoBtns(){ $('#undoBtn').disabled=!undoStack.length&&!groupTimer; $('#redoBtn').disabled=!redoStack.length; }
+$('#undoBtn').onclick=undo; $('#redoBtn').onclick=redo;
+
+/* ============================ persistence (localStorage + IndexedDB) ============================ */
+const LS='kcut_project_v1';
+let saveT=null;
+function scheduleSave(){ clearTimeout(saveT); saveT=setTimeout(()=>{ const j=JSON.stringify(P); const ts=Date.now(); try{ localStorage.setItem(LS,j); localStorage.setItem(LS+'_ts',ts); }catch(e){ console.warn(e); } idbPut('__project',{ts,j}).catch(()=>{}); },500); }
+let dbp=null;
+function db(){ return dbp||(dbp=new Promise((res,rej)=>{ const r=indexedDB.open('kcut',1); r.onupgradeneeded=()=>r.result.createObjectStore('blobs'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); })); }
+async function idbPut(k,v){ const d=await db(); return new Promise((res,rej)=>{ const tx=d.transaction('blobs','readwrite'); tx.objectStore('blobs').put(v,k); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); }
+async function idbGet(k){ const d=await db(); return new Promise((res,rej)=>{ const r=d.transaction('blobs').objectStore('blobs').get(k); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+async function idbDel(k){ const d=await db(); return new Promise(res=>{ const tx=d.transaction('blobs','readwrite'); tx.objectStore('blobs').delete(k); tx.oncomplete=res; tx.onerror=res; }); }
+async function idbClear(){ const d=await db(); return new Promise(res=>{ const tx=d.transaction('blobs','readwrite'); tx.objectStore('blobs').clear(); tx.oncomplete=res; tx.onerror=res; }); }
+
+/* ============================ media import ============================ */
+function kindOf(file){
+  if(file.type.startsWith('video/')) return 'video';
+  if(file.type.startsWith('image/')) return 'image';
+  if(file.type.startsWith('audio/')) return 'audio';
+  if(/\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)) return 'video';
+  if(/\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(file.name)) return 'audio';
+  return null;
+}
+async function importFiles(files, place){
+  const added=[];
+  for(const f of files){
+    const kind=kindOf(f); if(!kind){ toast('지원하지 않는 파일: '+f.name); continue; }
+    const m={id:uid(), name:f.name, kind, dur:0, w:0, h:0, size:f.size};
+    try{ await idbPut(m.id,f); }catch(e){ console.warn('idb put failed',e); toast('저장 공간이 부족해서 새로고침하면 이 파일은 다시 열어야 해요'); }
+    await attachMedia(m,f);
+    P.media.push(m); added.push(m);
+  }
+  if(added.length){
+    if(place){ let t=place.t; for(const m of added){ const c=addClipFromMedia(m, t, place.track); if(c) t=clipEnd(c); } }
+    changed(); renderBin(); renderTimeline();
+  }
+}
+function attachMedia(m, blob){
+  const url=URL.createObjectURL(blob);
+  const R={url, kind:m.kind, blob, ready:false, thumbs:[], peaks:null};
+  M.set(m.id,R);
+  return new Promise(res=>{
+    if(m.kind==='image'){
+      const img=new Image(); img.onload=()=>{ m.w=img.naturalWidth; m.h=img.naturalHeight; R.el=img; R.ready=true; R.thumbs=[url]; res(); requestRender(); };
+      img.onerror=()=>{ res(); }; img.src=url;
+    } else {
+      const el=document.createElement(m.kind==='video'?'video':'audio'); el.preload='metadata'; el.muted=true; el.playsInline=true; el.src=url;
+      el.onloadedmetadata=()=>{ m.dur=el.duration||0; m.w=el.videoWidth||0; m.h=el.videoHeight||0; R.ready=true; res();
+        if(m.kind==='video') makeThumbs(m,R); computePeaks(m,R); };
+      el.onerror=()=>{ toast('열 수 없는 파일: '+m.name); res(); };
+    }
+  });
+}
+async function makeThumbs(m,R){
+  const v=document.createElement('video'); v.muted=true; v.src=R.url; v.preload='auto';
+  await new Promise(r=>{ v.onloadeddata=r; v.onerror=r; });
+  const n=clamp(Math.ceil(m.dur/4),1,24), th=72, tw=Math.round(th*(m.w/m.h||16/9));
+  const c=document.createElement('canvas'); c.width=tw; c.height=th; const x=c.getContext('2d');
+  for(let i=0;i<n;i++){
+    const t=Math.min(m.dur-0.05,(i+0.5)*m.dur/n);
+    await new Promise(r=>{ v.onseeked=r; v.currentTime=t; setTimeout(r,1500); });
+    x.drawImage(v,0,0,tw,th); R.thumbs[i]=c.toDataURL('image/jpeg',.6);
+    if(i===0) renderBin();
+  }
+  R.thumbStep=m.dur/n; v.removeAttribute('src'); v.load();
+  S.dirtyTL=true; renderTimeline();
+}
+async function computePeaks(m,R){
+  if(m.size>350*1024*1024) return; // decoding a long stream VOD would exhaust memory
+  try{
+    const buf=await R.blob.arrayBuffer();
+    const ac=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,44100);
+    const ab=await ac.decodeAudioData(buf);
+    const rate=50, n=Math.ceil(ab.duration*rate), out=new Float32Array(n), d0=ab.getChannelData(0), d1=ab.numberOfChannels>1?ab.getChannelData(1):null, step=ab.sampleRate/rate;
+    for(let i=0;i<n;i++){ let mx=0; const a=Math.floor(i*step), b=Math.min(d0.length,Math.floor((i+1)*step)); for(let j=a;j<b;j+=4){ const v=Math.abs(d0[j])+(d1?Math.abs(d1[j]):0); if(v>mx)mx=v; } out[i]=d1?mx/2:mx; }
+    R.peaks=out; R.peakRate=rate; S.dirtyTL=true; renderTimeline();
+  }catch(e){ /* no audio track, fine */ }
+}
+async function restoreMedia(){
+  for(const m of P.media){
+    let blob=null; try{ blob=await idbGet(m.id); }catch(e){}
+    if(blob) await attachMedia(m,blob); else M.set(m.id,{missing:true,thumbs:[]});
+  }
+}
+$('#importBtn').onclick=()=>$('#fileInput').click();
+$('#fileInput').onchange=e=>{ importFiles([...e.target.files]); e.target.value=''; };
+
+/* ============================ clips ============================ */
+function baseProps(){ return {x:0,y:0,scale:100,rot:0,opacity:100}; }
+function findFreeTrack(kind,start,dur,prefer){
+  const list=kind==='v'?visTracks():audTracks();
+  const free=t=>!P.clips.some(c=>c.track===t.id && c.start<start+dur-1e-3 && clipEnd(c)>start+1e-3);
+  if(prefer){ const t=trackById(prefer); if(t&&t.kind===kind&&free(t)) return t.id; }
+  for(const t of list) if(free(t)) return t.id;
+  const t={id:uid(),kind}; P.tracks.push(t); return t.id;
+}
+function addClipFromMedia(m,t,trackId){
+  const R=M.get(m.id); if(!R||R.missing) return null;
+  const kind=m.kind==='audio'?'a':'v';
+  const dur=m.kind==='image'?5:(m.dur||5);
+  const c={id:uid(), type:m.kind, media:m.id, start:Math.max(0,t), dur, in:0, p:baseProps(), kf:{}, vol:100, tin:{type:'none',dur:.5}, tout:{type:'none',dur:.5}, fit:'contain'};
+  if(trackId&&trackById(trackId)?.kind!==kind) trackId=null;
+  c.track=findFreeTrack(kind,c.start,dur,trackId);
+  P.clips.push(c); S.sel=c.id; return c;
+}
+function makeTextClip(presetKey,t,text,opts={}){
+  const pr=PRESETS[presetKey];
+  const c={id:uid(), type:'text', preset:presetKey, start:Math.max(0,t), dur:opts.dur||(presetKey==='niconico'?5:presetKey==='title'||presetKey==='credit'?8:2.5), in:0,
+    p:Object.assign(baseProps(),{x:(pr.p.x||0)*P.w, y:(pr.p.y||0)*P.h, rot:pr.p.rot||0, opacity:pr.p.opacity??100}),
+    kf:{}, vol:100, tin:{type:presetKey==='inner'?'fade':'none',dur:.3}, tout:{type:presetKey==='inner'?'fade':'none',dur:.3},
+    text:text??pr.text, sub:pr.sub||'', st:deepClone(pr.st), speaker:opts.speaker||P.speakers[0]?.id };
+  c.track=findFreeTrack('v',c.start,c.dur,opts.track||topTextTrack());
+  return c;
+}
+function topTextTrack(){ const v=visTracks(); return v[v.length-1]?.id; }
+function addText(presetKey){
+  presetKey=presetKey||P.lastPreset||'basic';
+  const c=makeTextClip(presetKey,S.t);
+  P.clips.push(c); S.sel=c.id; changed(); renderTimeline(); renderInspector();
+  setTimeout(()=>{ const ta=$('#txtMain'); if(ta){ ta.focus(); ta.select(); } },30);
+}
+$('#addTextBtn').onclick=()=>addText();
+
+function splitClip(c,t){
+  if(t<=c.start+0.02||t>=clipEnd(c)-0.02) return null;
+  const off=t-c.start;
+  const d=deepClone(c); d.id=uid(); d.start=t; d.dur=clipEnd(c)-t; d.in=c.in+off; d.tin={type:'none',dur:c.tin.dur};
+  c.dur=off; c.tout={type:'none',dur:c.tout.dur};
+  for(const k in c.kf){
+    const all=c.kf[k]; const v=evalKF(all,off);
+    c.kf[k]=all.filter(f=>f.t<off); d.kf[k]=all.filter(f=>f.t>off).map(f=>({t:f.t-off,v:f.v}));
+    if(c.kf[k].length){ c.kf[k].push({t:off,v}); } if(d.kf[k].length){ d.kf[k].unshift({t:0,v}); }
+    if(!c.kf[k].length) delete c.kf[k]; if(!d.kf[k].length) delete d.kf[k];
+  }
+  P.clips.push(d); return d;
+}
+function splitAtPlayhead(){
+  const t=S.t; let n=0;
+  const sc=selClip();
+  const targets=sc&&t>sc.start&&t<clipEnd(sc)?[sc]:P.clips.filter(c=>t>c.start&&t<clipEnd(c));
+  for(const c of targets){ if(splitClip(c,t)) n++; }
+  if(n){ changed(); renderTimeline(); renderInspector(); }
+}
+function deleteSel(ripple){
+  const c=selClip(); if(!c) return;
+  P.clips=P.clips.filter(x=>x!==c);
+  if(ripple){ for(const x of P.clips) if(x.track===c.track && x.start>=clipEnd(c)-1e-3) x.start-=c.dur; }
+  S.sel=null; changed(); renderTimeline(); renderInspector();
+}
+function duplicateSel(){
+  const c=selClip(); if(!c) return;
+  const d=deepClone(c); d.id=uid(); d.start=clipEnd(c);
+  d.track=findFreeTrack(trackById(c.track).kind,d.start,d.dur,c.track);
+  P.clips.push(d); S.sel=d.id; changed(); renderTimeline(); renderInspector();
+}
+/* overwrite edit: whatever `c` now covers on its track gets trimmed / split / removed */
+function resolveOverlap(c){
+  const a=c.start, b=clipEnd(c);
+  for(const x of [...P.clips]){
+    if(x===c||x.track!==c.track) continue;
+    const xa=x.start, xb=clipEnd(x);
+    if(xb<=a+1e-3||xa>=b-1e-3) continue;
+    if(xa>=a-1e-3&&xb<=b+1e-3){ P.clips=P.clips.filter(y=>y!==x); continue; }
+    if(xa<a&&xb>b){ const r=splitClip(x,b); if(r) trimStartTo(r,b); x.dur=a-xa; continue; }
+    if(xa<a){ x.dur=a-xa; continue; }
+    trimStartTo(x,b);
+  }
+}
+function trimStartTo(x,t){ const d=t-x.start; x.start=t; x.dur-=d; if(x.type!=='text') x.in+=d; shiftKF(x,-d); }
+function shiftKF(c,d){ for(const k in c.kf){ c.kf[k]=c.kf[k].map(f=>({t:f.t+d,v:f.v})).filter(f=>f.t>=-1e-3&&f.t<=c.dur+1e-3); if(!c.kf[k].length) delete c.kf[k]; } }
+function maxDurFor(c){ const m=P.media.find(m=>m.id===c.media); return (c.type==='video'||c.type==='audio')&&m&&m.dur?m.dur-c.in:Infinity; }
+
+/* ============================ keyframes ============================ */
+const KF_PROPS=['x','y','scale','rot','opacity'];
+function evalKF(list,t){
+  if(!list||!list.length) return null;
+  if(t<=list[0].t) return list[0].v;
+  for(let i=1;i<list.length;i++){ const a=list[i-1], b=list[i]; if(t<=b.t){ const p=(t-a.t)/((b.t-a.t)||1); return a.v+(b.v-a.v)*ease(p); } }
+  return list[list.length-1].v;
+}
+function propAt(c,k,local){ const v=evalKF(c.kf[k],local); return v==null?c.p[k]:v; }
+function localT(c){ return clamp(S.t-c.start,0,c.dur); }
+function kfAt(c,k,local){ return (c.kf[k]||[]).find(f=>Math.abs(f.t-local)<0.5/P.fps); }
+function setProp(c,k,v){
+  if(c.kf[k]&&c.kf[k].length){
+    const lt=localT(c); const f=kfAt(c,k,lt);
+    if(f) f.v=v; else { c.kf[k].push({t:lt,v}); c.kf[k].sort((a,b)=>a.t-b.t); }
+  } else c.p[k]=v;
+}
+function toggleKF(c,k){
+  const lt=localT(c); const list=c.kf[k]||(c.kf[k]=[]);
+  const f=kfAt(c,k,lt);
+  if(f){ list.splice(list.indexOf(f),1); if(!list.length){ c.p[k]=propAt(c,k,lt); delete c.kf[k]; } }
+  else { list.push({t:lt,v:propAt(c,k,lt)}); list.sort((a,b)=>a.t-b.t); }
+  changed(); renderInspector(); renderTimeline();
+}
+
+/* ============================ playback engine ============================ */
+let actx=null, master=null, recDest=null;
+function ensureAudio(){
+  if(actx) return actx;
+  actx=new (window.AudioContext||window.webkitAudioContext)();
+  master=actx.createGain(); master.connect(actx.destination);
+  recDest=actx.createMediaStreamDestination(); master.connect(recDest);
+  for(const pool of pools.values()) for(const e of pool) hookAudio(e);
+  return actx;
+}
+function hookAudio(e){ if(!actx||e.gain) return; try{ const src=actx.createMediaElementSource(e.el); e.gain=actx.createGain(); e.gain.gain.value=0; src.connect(e.gain); e.gain.connect(master); e.el.muted=false; }catch(err){ console.warn(err); } }
+document.addEventListener('pointerdown',()=>{ ensureAudio(); actx.state==='suspended'&&actx.resume(); },{capture:true});
+
+// element pools per media: clips get an element while active (or about to be), so cuts don't stall on seeks
+const pools=new Map(); // mediaId -> [{el, clip:null|id, gain, pendingSeek}]
+const assigned=new Map(); // clipId -> entry
+function poolEntry(mediaId){
+  const R=M.get(mediaId); if(!R||!R.url) return null;
+  let pool=pools.get(mediaId); if(!pool){ pool=[]; pools.set(mediaId,pool); }
+  let e=pool.find(e=>!e.clip); if(e) return e;
+  const el=document.createElement(R.kind==='video'?'video':'audio');
+  el.src=R.url; el.preload='auto'; el.playsInline=true; el.muted=!actx; el.crossOrigin='anonymous';
+  e={el, clip:null, gain:null};
+  el.addEventListener('seeked',()=>{ if(!S.playing) requestRender(); });
+  el.addEventListener('loadeddata',()=>requestRender());
+  pool.push(e); hookAudio(e); return e;
+}
+function srcTime(c,t){ return c.in+(t-c.start); }
+function trackOn(c){ const tr=trackById(c.track); return tr&&!tr.hidden; }
+function trackAudible(c){ const tr=trackById(c.track); return tr&&!tr.muted&&!tr.hidden; }
+function syncMedia(t){
+  const look=S.playing?1.0:0;
+  const want=new Set();
+  for(const c of P.clips){
+    if((c.type!=='video'&&c.type!=='audio')||!trackOn(c)) continue;
+    if(t>=c.start-look && t<clipEnd(c)) want.add(c.id);
+  }
+  for(const [cid,e] of assigned){ if(!want.has(cid)){ e.el.pause(); if(e.gain) e.gain.gain.value=0; e.clip=null; assigned.delete(cid); } }
+  for(const cid of want){
+    const c=clipById(cid);
+    let e=assigned.get(cid);
+    if(!e){ e=poolEntry(c.media); if(!e) continue; e.clip=cid; assigned.set(cid,e); }
+    const el=e.el, active=t>=c.start, target=clamp(srcTime(c,Math.max(t,c.start)),0,(el.duration||1e9)-0.001);
+    if(S.playing&&active){
+      if(el.paused){ if(Math.abs(el.currentTime-target)>0.05) el.currentTime=target; el.play().catch(()=>{}); }
+      else if(Math.abs(el.currentTime-target)>0.25) el.currentTime=target;
+    } else {
+      if(!el.paused) el.pause();
+      if(!el.seeking && Math.abs(el.currentTime-target)>0.5/P.fps) el.currentTime=target;
+    }
+    if(e.gain){
+      const lt=t-c.start; let g=active&&trackAudible(c)?(c.vol??100)/100:0;
+      g*=transFactor(c.tin,lt)*transFactor(c.tout,c.dur-lt);
+      e.gain.gain.value=S.playing?g:0;
+    }
+  }
+}
+function transFactor(tr,x){ return tr&&tr.type!=='none'&&tr.dur>0&&x<tr.dur?ease(clamp(x/tr.dur,0,1)):1; }
+
+let wallStart=0, tStart=0, rafReq=false, renderReq=false;
+function play(from){
+  if(S.playing) return;
+  ensureAudio(); actx.resume();
+  if(from!=null) S.t=from;
+  const end=S.exporting?S.expEnd:projDur();
+  if(!S.exporting && S.t>=end-0.01) S.t=0;
+  S.playing=true; tStart=S.t; wallStart=performance.now();
+  syncMedia(S.t); updatePlayBtn(); loop();
+}
+function pause(){ if(!S.playing) return; S.playing=false; syncMedia(S.t); updatePlayBtn(); requestRender(); }
+function togglePlay(){ if(S.exporting) return; S.playing?pause():play(); }
+function loop(){
+  if(!S.playing) return;
+  S.t=tStart+(performance.now()-wallStart)/1000;
+  const end=S.exporting?S.expEnd:projDur();
+  if(S.t>=end){ S.t=end; pause(); if(S.exporting) finishExport(); }
+  syncMedia(S.t); drawFrame(); updateTimeUI();
+  if(S.playing) requestAnimationFrame(loop);
+}
+function seek(t){ S.t=clamp(t,0,Math.max(projDur(),0)); if(S.playing){ tStart=S.t; wallStart=performance.now(); } syncMedia(S.t); requestRender(); updateTimeUI(); if(selClip()) refreshInspectorValues(); }
+function requestRender(){ if(renderReq||S.playing) return; renderReq=true; requestAnimationFrame(()=>{ renderReq=false; if(!S.playing){ syncMedia(S.t); drawFrame(); } }); }
+function updatePlayBtn(){ $('#playBtn').innerHTML=S.playing?ICON.pause:ICON.play; }
+function updateTimeUI(){
+  $('#curT').textContent=fmtTC(S.t); $('#durT').textContent=fmtTC(projDur());
+  $('#playhead').style.left=(hw()+S.t*S.pps)+'px';
+  if(S.playing){ const sc=$('#tlScroll'), x=hw()+S.t*S.pps; if(x>sc.scrollLeft+sc.clientWidth-40||x<sc.scrollLeft+hw()) sc.scrollLeft=x-hw()-40; }
+}
+$('#playBtn').onclick=togglePlay;
+$('#toStart').onclick=()=>seek(0); $('#toEnd').onclick=()=>seek(projDur());
+$('#stepBack').onclick=()=>seek(S.t-1/P.fps); $('#stepFwd').onclick=()=>seek(S.t+1/P.fps);
+
+/* ============================ compositor ============================ */
+const cv=$('#cv'); const ctx=cv.getContext('2d');
+const HAS_FILTER=typeof ctx.filter==='string';
+const off1=document.createElement('canvas'), off2=document.createElement('canvas');
+const bboxes=new Map(); // clipId -> {cx,cy,rot,scale, x0,y0,x1,y1} in project px (for handles & hit test)
+function resizeCanvas(){ if(cv.width!==P.w||cv.height!==P.h){ cv.width=P.w; cv.height=P.h; } fitStage(); }
+function fitStage(){
+  const wrap=$('#stageWrap'), aw=wrap.clientWidth-32, ah=wrap.clientHeight-32;
+  const k=Math.min(aw/P.w, ah/P.h);
+  const st=$('#stage'); st.style.width=Math.max(10,Math.floor(P.w*k))+'px'; st.style.height=Math.max(10,Math.floor(P.h*k))+'px';
+  $('#resLabel').textContent=`${P.w}×${P.h} · ${P.fps}fps`;
+  drawOverlay();
+}
+new ResizeObserver(fitStage).observe($('#stageWrap'));
+
+function drawFrame(target=ctx, t=S.t){
+  const W=P.w, H=P.h;
+  target.save(); target.setTransform(1,0,0,1,0,0); target.globalAlpha=1; target.filter&&(target.filter='none');
+  target.fillStyle=P.bg; target.fillRect(0,0,W,H);
+  bboxes.clear();
+  for(const tr of visTracks()){
+    if(tr.hidden) continue;
+    for(const c of P.clips){
+      if(c.track!==tr.id||t<c.start||t>=clipEnd(c)) continue;
+      drawClip(target,c,t);
+    }
+  }
+  target.restore();
+  if(target===ctx && !S.exporting) drawOverlay();
+}
+
+function drawClip(g,c,t){
+  const lt=t-c.start;
+  const x=propAt(c,'x',lt), y=propAt(c,'y',lt), sc=propAt(c,'scale',lt)/100, rot=propAt(c,'rot',lt)*Math.PI/180;
+  let alpha=clamp(propAt(c,'opacity',lt)/100,0,1);
+  // transitions: in uses p from 0→1, out from 1→0
+  let blur=0, flash=0, zoom=1;
+  for(const [tr,x2] of [[c.tin,lt],[c.tout,c.dur-lt]]){
+    if(!tr||tr.type==='none'||!(tr.dur>0)||x2>=tr.dur) continue;
+    const p=ease(clamp(x2/tr.dur,0,1)), q=1-p;
+    if(tr.type==='fade') alpha*=p;
+    else if(tr.type==='blur'){ alpha*=Math.min(1,p*1.6); blur=Math.max(blur,q*28); }
+    else if(tr.type==='flash'){ flash=Math.max(flash,q); }
+    else if(tr.type==='zoom'){ alpha*=p; blur=Math.max(blur,q*18); zoom*=1+q*.25; }
+  }
+  if(alpha<=0.001) return;
+  // text animations
+  let animS=1, animDy=0, animA=1, animRot=0, reveal=Infinity, animDx=0;
+  if(c.type==='text'){
+    const a=c.st.anim, d=.28;
+    if(a==='pop'&&lt<d){ const p=lt/d; animS=p<.6?0.55+0.55*(p/.6):1.1-0.1*((p-.6)/.4); animA=Math.min(1,p*3); }
+    else if(a==='slide'&&lt<.35){ const p=ease(lt/.35); animDx=(c.st.align==='left'?-60:c.st.align==='right'?60:0)*(1-p); animDy=(c.st.align==='center'?40:0)*(1-p); animA=p; }
+    else if(a==='type'){ const n=[...(c.text||'')].length; reveal=Math.floor(lt/Math.min(0.06,1.2/Math.max(1,n))); }
+    else if(a==='float'){ animDy=Math.sin(lt*2.4)*6; }
+    else if(a==='shake'&&lt<.45){ const k=(1-lt/.45); animDx=Math.sin(lt*90)*12*k; animRot=Math.sin(lt*70)*.04*k; }
+  }
+  alpha*=animA;
+  g.save();
+  g.globalAlpha=alpha;
+  g.translate(P.w/2+x+animDx, P.h/2+y+animDy); g.rotate(rot+animRot); g.scale(sc*zoom*animS, sc*zoom*animS);
+  let bb=null;
+  const draw=(gg)=>{
+    if(c.type==='text') return drawText(gg,c,lt,reveal);
+    const R=M.get(c.media); if(!R||R.missing) return null;
+    const m=P.media.find(m=>m.id===c.media); if(!m) return null;
+    let src=null;
+    if(c.type==='image') src=R.el;
+    else if(c.type==='video'){ const e=assigned.get(c.id); if(e&&e.el.readyState>=2) src=e.el; }
+    const k=c.fit==='cover'?Math.max(P.w/m.w,P.h/m.h):c.fit==='none'?1:Math.min(P.w/m.w,P.h/m.h);
+    const w=m.w*k, h=m.h*k;
+    if(src) gg.drawImage(src,-w/2,-h/2,w,h);
+    return {x0:-w/2,y0:-h/2,x1:w/2,y1:h/2};
+  };
+  if(blur>0.3) bb=drawBlurred(g,draw,blur,sc*zoom*animS);
+  else bb=draw(g);
+  if(flash>0){ g.globalAlpha=alpha*flash; g.fillStyle='#fff'; g.setTransform(1,0,0,1,0,0); g.fillRect(0,0,P.w,P.h); }
+  g.restore();
+  if(bb) bboxes.set(c.id,{cx:P.w/2+x,cy:P.h/2+y,rot,scale:sc,...bb});
+}
+// gaussian blur: ctx.filter where supported, otherwise a down/up-sample approximation (Safari)
+function drawBlurred(g,draw,blur,scale){
+  const W=P.w,H=P.h;
+  off1.width=W; off1.height=H; const o=off1.getContext('2d');
+  o.setTransform(g.getTransform()); o.globalAlpha=1;
+  const bb=draw(o);
+  g.save(); g.setTransform(1,0,0,1,0,0);
+  if(HAS_FILTER){ g.filter=`blur(${blur}px)`; g.drawImage(off1,0,0); }
+  else {
+    const f=clamp(1/(blur/2.5),.03,1); off2.width=Math.max(1,W*f|0); off2.height=Math.max(1,H*f|0);
+    const o2=off2.getContext('2d'); o2.imageSmoothingQuality='high'; o2.clearRect(0,0,off2.width,off2.height); o2.drawImage(off1,0,0,off2.width,off2.height);
+    g.imageSmoothingQuality='high'; g.drawImage(off2,0,0,W,H);
+  }
+  g.restore();
+  return bb;
+}
+
+/* --- text drawing (centered/anchored at origin) --- */
+function shade(hex,amt){ // amt -1..1 darken/lighten
+  const n=parseInt((hex||'#000').slice(1),16); let r=n>>16,gg=n>>8&255,b=n&255;
+  const f=amt<0?0:255, k=Math.abs(amt); r=Math.round(r+(f-r)*k); gg=Math.round(gg+(f-gg)*k); b=Math.round(b+(f-b)*k);
+  return '#'+((1<<24)|(r<<16)|(gg<<8)|b).toString(16).slice(1);
+}
+function rrect(g,x,y,w,h,r){ r=Math.min(r,h/2,w/2); g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+function fontStr(st,size){ return `${st.weight||900} ${size}px "${st.font}", "Noto Sans KR", sans-serif`; }
+function outlinedLines(g,lines,st,size,opt={}){
+  // draws lines centered around (0,0) vertically, anchored horizontally by st.align. returns bbox
+  g.font=fontStr(st,size); g.textBaseline='alphabetic'; g.lineJoin='round'; g.miterLimit=2;
+  const lh=size*1.24, widths=lines.map(l=>g.measureText(l).width), maxW=Math.max(1,...widths);
+  const totalH=lh*lines.length, top=-totalH/2;
+  const ax=st.align==='left'?0:st.align==='right'?-maxW:-maxW/2;
+  const fill1=opt.fill1||st.fill1, fill2=opt.fill2||st.fill2||fill1, stroke=opt.stroke||st.stroke, sw=st.strokeW, sw2=st.stroke2W;
+  const shadow=st.shadow;
+  lines.forEach((ln,i)=>{
+    const by=top+lh*i+size*0.98, lx=ax+(maxW-widths[i])*(st.align==='left'?0:st.align==='right'?1:.5);
+    // outer stroke (+shadow), inner stroke, gradient fill
+    const layers=[];
+    if(sw2>0) layers.push({w:(sw+sw2)*2,c:st.stroke2});
+    if(sw>0) layers.push({w:sw*2,c:stroke});
+    g.save(); g.textAlign='left';
+    if(shadow>0){ g.shadowColor='rgba(0,0,0,.55)'; g.shadowBlur=shadow; g.shadowOffsetY=shadow*.35; }
+    if(layers.length){ g.lineWidth=layers[0].w; g.strokeStyle=layers[0].c; g.strokeText(ln,lx,by); }
+    else { g.fillStyle=fill1; g.fillText(ln,lx,by); }
+    g.restore();
+    g.textAlign='left';
+    for(let j=1;j<layers.length;j++){ g.lineWidth=layers[j].w; g.strokeStyle=layers[j].c; g.strokeText(ln,lx,by); }
+    if(layers.length===1){ g.lineWidth=layers[0].w; g.strokeStyle=layers[0].c; g.strokeText(ln,lx,by); }
+    const gr=g.createLinearGradient(0,by-size*.82,0,by+size*.1); gr.addColorStop(0,fill1); gr.addColorStop(1,fill2);
+    g.fillStyle=gr; g.fillText(ln,lx,by);
+  });
+  const pad=(sw+sw2)+2;
+  return {x0:ax-pad,y0:top-pad,x1:ax+maxW+pad,y1:top+totalH+pad,maxW,lh,top};
+}
+function cut(text,reveal){ if(reveal===Infinity) return text; return [...text].slice(0,Math.max(0,reveal)).join(''); }
+function drawText(g,c,lt,reveal=Infinity){
+  const st=c.st, size=st.size, preset=c.preset;
+  const lines=cut(c.text||'',reveal).split('\n');
+  if(preset==='speaker'){
+    const sp=speakerOf(c)||{name:'',color:'#2f9bff'};
+    const col=sp.color;
+    const bb=outlinedLines(g,lines,st,size,{fill1:st.fill1,fill2:shade(col,.72),stroke:shade(col,-.72)});
+    if(sp.name){
+      const nfs=size*.46; g.font=`900 ${nfs}px "${st.font}", "Noto Sans KR", sans-serif`;
+      const padX=nfs*.66, padY=nfs*.48, nw=g.measureText(sp.name).width+padX*2, nh=nfs+padY*2;
+      g.save(); g.translate(bb.x0-size*.55, bb.y0+size*.18); g.rotate(-4*Math.PI/180);
+      g.shadowColor='rgba(0,0,0,.4)'; g.shadowBlur=nfs*.4; g.shadowOffsetY=nfs*.18;
+      rrect(g,0,-nh,nw,nh,nh*.42); g.fillStyle=col; g.fill(); g.shadowColor='transparent';
+      g.lineWidth=Math.max(2,nfs*.12); g.strokeStyle='#ffffff'; g.stroke();
+      g.fillStyle='#fff'; g.textAlign='left'; g.textBaseline='middle'; g.fillText(sp.name,padX,-nh/2+nfs*.04);
+      g.restore();
+      bb.y0-=nh*.9; bb.x0-=size*.55;
+    }
+    return bb;
+  }
+  if(preset==='translate'){
+    const bb=outlinedLines(g,lines,st,size);
+    if(c.sub){
+      const s2=Object.assign({},st,{weight:700,strokeW:Math.max(3,st.strokeW*.6),stroke2W:0,shadow:st.shadow*.6,fill1:st.accent,fill2:st.accent});
+      const subLines=c.sub.split('\n'), ss=size*.52;
+      g.save(); g.translate(0,bb.y0-(ss*1.24*subLines.length)/2-size*.06);
+      const b2=outlinedLines(g,subLines,s2,ss);
+      g.restore();
+      bb.y0-=(b2.y1-b2.y0)+size*.06; bb.x0=Math.min(bb.x0,b2.x0); bb.x1=Math.max(bb.x1,b2.x1);
+    }
+    return bb;
+  }
+  if(preset==='title'){
+    g.font=fontStr(st,size);
+    const lh=size*1.3, w=Math.max(...lines.map(l=>g.measureText(l).width)), padX=size*.6, padY=size*.42;
+    const bw=w+padX*2+size*.25, bh=lh*lines.length+padY*2-size*.3;
+    const x0=st.align==='right'?-bw:st.align==='center'?-bw/2:0, y0=-bh/2;
+    g.save(); if(st.shadow>0){ g.shadowColor='rgba(0,0,0,.35)'; g.shadowBlur=st.shadow; g.shadowOffsetY=st.shadow*.3; }
+    rrect(g,x0,y0,bw,bh,size*.28); g.fillStyle=st.accent; g.fill(); g.restore();
+    g.save(); rrect(g,x0,y0,bw,bh,size*.28); g.clip(); g.fillStyle=shade(st.accent,-.35); g.fillRect(x0,y0,size*.25,bh); g.restore();
+    g.fillStyle=st.fill1; g.textBaseline='middle'; g.textAlign='left';
+    if(st.strokeW>0){ g.lineJoin='round'; g.lineWidth=st.strokeW*2; g.strokeStyle=st.stroke; }
+    lines.forEach((l,i)=>{ const yy=y0+padY+lh*i+lh/2-size*.15; if(st.strokeW>0) g.strokeText(l,x0+size*.25+padX,yy); g.fillText(l,x0+size*.25+padX,yy); });
+    return {x0,y0,x1:x0+bw,y1:y0+bh};
+  }
+  if(preset==='credit'){
+    g.font=fontStr(st,size);
+    const lh=size*1.3, w=Math.max(...lines.map(l=>g.measureText(l).width)), padX=size*.7, padY=size*.38;
+    const bw=w+padX*2, bh=lh*lines.length+padY*2-size*.3;
+    const x0=st.align==='right'?-bw:st.align==='center'?-bw/2:0, y0=-bh/2;
+    g.save(); g.globalAlpha*=.55; rrect(g,x0,y0,bw,bh,bh/2); g.fillStyle=st.accent; g.fill(); g.restore();
+    g.fillStyle=st.fill1; g.textBaseline='middle'; g.textAlign='left';
+    lines.forEach((l,i)=>g.fillText(l,x0+padX,y0+padY+lh*i+lh/2-size*.15));
+    return {x0,y0,x1:x0+bw,y1:y0+bh};
+  }
+  if(preset==='bubble'){
+    g.font=fontStr(st,size);
+    const lh=size*1.25, w=Math.max(size,...lines.map(l=>g.measureText(l).width)), padX=size*.75, padY=size*.5;
+    const bw=w+padX*2, bh=lh*lines.length+padY*2-size*.2, x0=-bw/2, y0=-bh/2;
+    g.save(); if(st.shadow>0){ g.shadowColor='rgba(0,0,0,.3)'; g.shadowBlur=st.shadow; g.shadowOffsetY=st.shadow*.3; }
+    g.beginPath(); g.ellipse(0,0,bw/2*1.08,bh/2*1.12,0,0,Math.PI*2);
+    g.moveTo(-bw*.12,bh*.4); g.lineTo(-bw*.34,bh*.82); g.lineTo(bw*.02,bh*.48);
+    g.fillStyle=st.accent; g.fill(); g.restore();
+    g.beginPath(); g.ellipse(0,0,bw/2*1.08,bh/2*1.12,0,0,Math.PI*2); g.lineWidth=Math.max(3,size*.07); g.strokeStyle=shade(st.fill1,.0); g.globalAlpha*=1; g.stroke();
+    g.fillStyle=st.accent; g.beginPath(); g.moveTo(-bw*.10,bh*.36); g.lineTo(-bw*.30,bh*.74); g.lineTo(bw*.0,bh*.44); g.fill();
+    g.beginPath(); g.moveTo(-bw*.12,bh*.43); g.lineTo(-bw*.31,bh*.76); g.lineTo(bw*.02,bh*.5); g.stroke();
+    g.fillStyle=st.fill1; g.textAlign='center'; g.textBaseline='middle';
+    lines.forEach((l,i)=>g.fillText(l,0,y0+padY+lh*i+lh/2-size*.1));
+    return {x0:-bw*.54,y0:-bh*.56,x1:bw*.54,y1:bh*.8};
+  }
+  if(preset==='niconico'){
+    g.font=fontStr(st,size);
+    const w=Math.max(...lines.map(l=>g.measureText(l).width));
+    const sc=Math.max(.01,propAt(c,'scale',lt)/100);
+    const from=(P.w/2+w*sc/2+20)/sc, to=-(P.w/2+w*sc/2+20)/sc, p=clamp(lt/c.dur,0,1);
+    const xOff=from+(to-from)*p-propAt(c,'x',lt)/sc;
+    g.save(); g.translate(xOff,0);
+    const bb=outlinedLines(g,lines,Object.assign({},st,{align:'center'}),size);
+    g.restore();
+    return {x0:bb.x0+xOff,y0:bb.y0,x1:bb.x1+xOff,y1:bb.y1};
+  }
+  return outlinedLines(g,lines,st,size);
+}
+
+/* ============================ viewer overlay: handles, drag, scale, rotate ============================ */
+const ov=$('#overlay');
+function stageK(){ return $('#stage').clientWidth/P.w; }
+function bbCorners(b){
+  const cs=Math.cos(b.rot), sn=Math.sin(b.rot), s=b.scale;
+  return [[b.x0,b.y0],[b.x1,b.y0],[b.x1,b.y1],[b.x0,b.y1]].map(([x,y])=>[b.cx+(x*cs-y*sn)*s, b.cy+(x*sn+y*cs)*s]);
+}
+let guides=null;
+function drawOverlay(){
+  const k=stageK(); ov.setAttribute('viewBox',`0 0 ${$('#stage').clientWidth} ${$('#stage').clientHeight}`);
+  const c=selClip(); let h='';
+  if(guides){ if(guides.x) h+=`<line class="guide" x1="${P.w/2*k}" y1="0" x2="${P.w/2*k}" y2="${P.h*k}"/>`; if(guides.y) h+=`<line class="guide" x1="0" y1="${P.h/2*k}" x2="${P.w*k}" y2="${P.h/2*k}"/>`; }
+  if(c&&c.type!=='audio'&&!S.playing){
+    const b=bboxes.get(c.id);
+    if(b){
+      const pts=bbCorners(b).map(([x,y])=>[x*k,y*k]);
+      h+=`<polygon class="bb" points="${pts.map(p=>p.join(',')).join(' ')}"/>`;
+      const top=[(pts[0][0]+pts[1][0])/2,(pts[0][1]+pts[1][1])/2], cx=b.cx*k, cy=b.cy*k;
+      const dx=top[0]-cx, dy=top[1]-cy, L=Math.hypot(dx,dy)||1, sw=P.w*k, sh=P.h*k;
+      let rx=top[0]+dx/L*22, ry=top[1]+dy/L*22;
+      if(rx<6||ry<6||rx>sw-6||ry>sh-6){ rx=top[0]-dx/L*22; ry=top[1]-dy/L*22; } // keep it reachable for full-frame clips
+      h+=`<line class="bb" x1="${top[0]}" y1="${top[1]}" x2="${rx}" y2="${ry}"/><circle class="hd rt" data-h="rot" cx="${rx}" cy="${ry}" r="6"/>`;
+      pts.forEach((p,i)=>h+=`<rect class="hd sc" data-h="sc" x="${p[0]-5}" y="${p[1]-5}" width="10" height="10" rx="2"/>`);
+    }
+  }
+  ov.innerHTML=h;
+}
+function stagePoint(e){ const r=$('#stage').getBoundingClientRect(), k=stageK(); return [(e.clientX-r.left)/k,(e.clientY-r.top)/k]; }
+function hitTest(px,py){
+  const order=[];
+  for(const tr of visTracks()) for(const c of P.clips) if(c.track===tr.id&&bboxes.has(c.id)) order.push(c);
+  for(let i=order.length-1;i>=0;i--){
+    const c=order[i], b=bboxes.get(c.id);
+    const dx=px-b.cx, dy=py-b.cy, cs=Math.cos(-b.rot), sn=Math.sin(-b.rot);
+    const lx=(dx*cs-dy*sn)/b.scale, ly=(dx*sn+dy*cs)/b.scale;
+    if(lx>=b.x0&&lx<=b.x1&&ly>=b.y0&&ly<=b.y1) return c;
+  }
+  return null;
+}
+$('#stage').addEventListener('pointerdown',e=>{
+  if(S.exporting) return;
+  if(S.playing) pause();
+  const [px,py]=stagePoint(e), handle=e.target.dataset?.h;
+  let c=selClip();
+  if(!handle){ c=hitTest(px,py); select(c?c.id:null); if(!c) return; }
+  const b=bboxes.get(c.id); if(!b) return;
+  const lt=localT(c), sx=propAt(c,'x',lt), sy=propAt(c,'y',lt), s0=propAt(c,'scale',lt), r0=propAt(c,'rot',lt);
+  const d0=Math.hypot(px-b.cx,py-b.cy)||1, a0=Math.atan2(py-b.cy,px-b.cx);
+  const mode=handle||'move';
+  e.preventDefault(); $('#stage').setPointerCapture(e.pointerId);
+  const mv=ev=>{
+    const [qx,qy]=stagePoint(ev);
+    guides=null;
+    if(mode==='move'){
+      let nx=sx+(qx-px), ny=sy+(qy-py); const th=10/stageK();
+      if(!ev.altKey){ guides={}; if(Math.abs(nx)<th){nx=0;guides.x=1;} if(Math.abs(ny)<th){ny=0;guides.y=1;} }
+      if(ev.shiftKey){ if(Math.abs(qx-px)>Math.abs(qy-py)) ny=sy; else nx=sx; }
+      setProp(c,'x',Math.round(nx)); setProp(c,'y',Math.round(ny));
+    } else if(mode==='sc'){
+      const d=Math.hypot(qx-b.cx,qy-b.cy); setProp(c,'scale',Math.max(1,Math.round(s0*d/d0*10)/10));
+    } else if(mode==='rot'){
+      let r=r0+(Math.atan2(qy-b.cy,qx-b.cx)-a0)*180/Math.PI; r=((r+540)%360)-180;
+      if(ev.shiftKey) r=Math.round(r/15)*15; setProp(c,'rot',Math.round(r*10)/10);
+    }
+    changed(); refreshInspectorValues();
+  };
+  const up=()=>{ guides=null; $('#stage').removeEventListener('pointermove',mv); $('#stage').removeEventListener('pointerup',up); closeGroup(); updateUndoBtns(); requestRender(); renderTimeline(); };
+  $('#stage').addEventListener('pointermove',mv); $('#stage').addEventListener('pointerup',up);
+});
+$('#stage').addEventListener('dblclick',()=>{ const c=selClip(); if(c?.type==='text'){ $('#txtMain')?.focus(); } });
+
+/* ============================ timeline ============================ */
+const hw=()=>96;
+const ZMIN=4, ZMAX=600;
+function zoomFromSlider(v){ return ZMIN*Math.pow(ZMAX/ZMIN,v/100); }
+function sliderFromZoom(p){ return Math.log(p/ZMIN)/Math.log(ZMAX/ZMIN)*100; }
+function setZoom(pps,anchorT){
+  const sc=$('#tlScroll'); anchorT??=S.t; const ax=hw()+anchorT*S.pps-sc.scrollLeft;
+  S.pps=clamp(pps,ZMIN,ZMAX); $('#zoom').value=sliderFromZoom(S.pps);
+  S.dirtyTL=true; renderTimeline(); sc.scrollLeft=hw()+anchorT*S.pps-ax;
+}
+$('#zoom').oninput=e=>setZoom(zoomFromSlider(+e.target.value));
+$('#fitBtn').onclick=fitTimeline;
+function fitTimeline(){ const w=$('#tlScroll').clientWidth-hw()-40; setZoom(w/Math.max(5,projDur()),0); $('#tlScroll').scrollLeft=0; }
+$('#tlScroll').addEventListener('wheel',e=>{
+  if(e.ctrlKey||e.metaKey){ e.preventDefault(); const r=$('#tlScroll').getBoundingClientRect(); const t=(e.clientX-r.left+$('#tlScroll').scrollLeft-hw())/S.pps; setZoom(S.pps*Math.exp(-e.deltaY*0.01),t); }
+},{passive:false});
+
+function renderRuler(width){
+  const r=$('#ruler'); const steps=[.1,.2,.5,1,2,5,10,15,30,60,120,300,600];
+  const major=steps.find(s=>s*S.pps>=80)||600, minor=major/5;
+  let h=''; const n=Math.ceil(width/S.pps/minor);
+  for(let i=0;i<=n;i++){ const t=i*minor, big=Math.abs(t/major-Math.round(t/major))<1e-6;
+    h+=`<div class="tk${big?' big':''}" style="left:${t*S.pps}px">${big?`<span>${major<1?fmtTC(t):fmtDur(t)}</span>`:''}</div>`; }
+  r.innerHTML=h;
+}
+function renderTimeline(){
+  if(!S.dirtyTL) { updateTimeUI(); return; }
+  S.dirtyTL=false;
+  const total=Math.max(projDur()+20, ($('#tlScroll').clientWidth-hw())/S.pps);
+  const width=total*S.pps;
+  $('#tlInner').style.width=(hw()+width)+'px';
+  renderRuler(width);
+  const list=[...visTracks()].reverse().concat(audTracks());
+  const lastV=visTracks().length-1;
+  let h='';
+  list.forEach((tr,i)=>{
+    const isV=tr.kind==='v';
+    h+=`<div class="track ${tr.kind}${tr.hidden||(!isV&&tr.muted)?' off':''}${isV&&i===lastV?' sepline':''}" data-track="${tr.id}">
+      <div class="th-head"><b>${trackLabel(tr)}</b>
+        ${isV?`<button class="kf${tr.hidden?' off':''}" data-act="hide" title="트랙 숨기기">${tr.hidden?ICON.eyeOff:ICON.eye}</button>`:''}
+        <button class="kf${tr.muted?' off':''}" data-act="mute" title="음소거">${tr.muted?ICON.mute:ICON.vol}</button>
+        ${P.clips.some(c=>c.track===tr.id)?'':`<button class="kf" data-act="rmtrack" title="트랙 삭제">${ICON.x}</button>`}
+      </div><div class="lane" data-track="${tr.id}">${P.clips.filter(c=>c.track===tr.id).map(clipHTML).join('')}</div></div>`;
+  });
+  $('#tracks').innerHTML=h;
+  // waveforms
+  for(const cvw of $$('#tracks canvas.wave')) drawWave(cvw);
+  updateTimeUI();
+}
+function clipHTML(c){
+  const x=c.start*S.pps, w=Math.max(4,c.dur*S.pps);
+  const m=P.media.find(m=>m.id===c.media), R=c.media?M.get(c.media):null;
+  let inner='', label='';
+  if(c.type==='text'){ label=PRESETS[c.preset]?.n||'자막'; const sp=speakerOf(c); inner=`<div class="txt">${sp?esc(sp.name)+': ':''}${esc((c.text||'').replace(/\n/g,' / '))}</div>`; }
+  else { label=m?.name||'(없음)'; }
+  if(c.type==='video'&&R?.thumbs?.length){
+    const th=50, tw=th*(m.w/m.h||16/9), n=Math.min(80,Math.ceil(w/tw)); let tiles='';
+    for(let i=0;i<n;i++){ const st=c.in+(i*tw)/S.pps; const idx=clamp(Math.floor(st/(R.thumbStep||1e9)),0,R.thumbs.length-1); tiles+=`<i style="width:${tw}px;background-image:url(${R.thumbs[idx]||R.thumbs[0]})"></i>`; }
+    inner+=`<div class="thumbs">${tiles}</div>`;
+  }
+  if(c.type==='image'&&R?.thumbs?.[0]) inner+=`<div class="thumbs"><i style="width:100%;background-image:url(${R.thumbs[0]});background-size:auto 100%;background-repeat:repeat-x"></i></div>`;
+  if((c.type==='audio'||c.type==='video')&&R?.peaks) inner+=`<canvas class="wave" data-clip="${c.id}"></canvas>`;
+  if(c.tin.type!=='none') inner+=`<div class="tr in" style="width:${Math.min(w/2,c.tin.dur*S.pps)}px"></div>`;
+  if(c.tout.type!=='none') inner+=`<div class="tr out" style="width:${Math.min(w/2,c.tout.dur*S.pps)}px"></div>`;
+  const kts=new Set(); for(const k in c.kf) for(const f of c.kf[k]) kts.add(f.t.toFixed(3));
+  for(const kt of kts) inner+=`<div class="kfd" style="left:${+kt*S.pps}px"></div>`;
+  return `<div class="clip ${c.type}${c.id===S.sel?' sel':''}${S.tool==='blade'?' blade':''}${R?.missing?' missing':''}" data-clip="${c.id}" style="left:${x}px;width:${w}px">
+    ${inner}<div class="lbl">${esc(label)}</div><div class="eh l" data-edge="l"></div><div class="eh r" data-edge="r"></div></div>`;
+}
+function drawWave(cvw){
+  const c=clipById(cvw.dataset.clip), R=M.get(c.media); if(!R?.peaks) return;
+  const w=cvw.clientWidth, h=cvw.clientHeight, dpr=devicePixelRatio||1;
+  cvw.width=w*dpr; cvw.height=h*dpr; const g=cvw.getContext('2d'); g.scale(dpr,dpr);
+  g.fillStyle=getComputedStyle(cvw.parentElement).getPropertyValue('--c-audio').trim()||'#22a06b';
+  g.globalAlpha=c.type==='video'?.55:.8;
+  const vol=(c.vol??100)/100;
+  for(let x=0;x<w;x+=2){ const t=c.in+x/S.pps, i=Math.floor(t*R.peakRate); const v=Math.min(1,(R.peaks[i]||0)*vol*1.4); const bh=Math.max(1,v*h); g.fillRect(x,h-bh,1.5,bh); }
+}
+// track header buttons
+$('#tracks').addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]'); if(!b) return;
+  const tr=trackById(b.closest('.track').dataset.track);
+  if(b.dataset.act==='hide') tr.hidden=!tr.hidden;
+  if(b.dataset.act==='mute') tr.muted=!tr.muted;
+  if(b.dataset.act==='rmtrack'){ P.tracks=P.tracks.filter(t=>t!==tr); }
+  changed(); renderTimeline();
+});
+$('#addV').onclick=()=>{ P.tracks.push({id:uid(),kind:'v'}); changed(); renderTimeline(); };
+$('#addA').onclick=()=>{ P.tracks.push({id:uid(),kind:'a'}); changed(); renderTimeline(); };
+
+function timeAtClient(x){ const r=$('#tlScroll').getBoundingClientRect(); return (x-r.left+$('#tlScroll').scrollLeft-hw())/S.pps; }
+function snapPoints(excl){
+  const pts=[0,S.t]; for(const c of P.clips) if(c.id!==excl){ pts.push(c.start,clipEnd(c)); } return pts;
+}
+function snapT(t,pts,thresh){
+  if(!S.snap) return {t,hit:null};
+  let best=null, bd=thresh; for(const p of pts){ const d=Math.abs(p-t); if(d<bd){ bd=d; best=p; } }
+  return best==null?{t,hit:null}:{t:best,hit:best};
+}
+function showSnap(t){ const s=$('#snapline'); if(t==null){ s.style.display='none'; return; } s.style.display='block'; s.style.left=(hw()+t*S.pps)+'px'; }
+
+// ruler scrub
+$('#ruler').addEventListener('pointerdown',e=>{
+  if(S.exporting) return;
+  const was=S.playing; if(was) pause();
+  const mv=ev=>{ let t=Math.max(0,timeAtClient(ev.clientX)); if(S.snap&&!ev.shiftKey) t=snapT(t,snapPoints().slice(2),8/S.pps).t; seek(t); };
+  mv(e); $('#ruler').setPointerCapture(e.pointerId);
+  const up=()=>{ $('#ruler').removeEventListener('pointermove',mv); $('#ruler').removeEventListener('pointerup',up); };
+  $('#ruler').addEventListener('pointermove',mv); $('#ruler').addEventListener('pointerup',up);
+});
+// lane: click empty = deselect + seek; clip drag / trim / blade
+$('#tracks').addEventListener('pointerdown',e=>{
+  if(S.exporting||e.target.closest('.th-head')) return;
+  const lane=e.target.closest('.lane'); if(!lane) return;
+  const clipEl=e.target.closest('.clip');
+  if(S.playing) pause();
+  if(!clipEl){ select(null); seek(Math.max(0,timeAtClient(e.clientX))); return; }
+  const c=clipById(clipEl.dataset.clip);
+  if(S.tool==='blade'){ let t=timeAtClient(e.clientX); if(S.snap) t=snapT(t,[S.t],8/S.pps).t; if(splitClip(c,t)){ changed(); renderTimeline(); } return; }
+  select(c.id);
+  const edge=e.target.dataset.edge, t0=timeAtClient(e.clientX);
+  const o={start:c.start,dur:c.dur,in:c.in,track:c.track,kf:deepClone(c.kf)};
+  const pts=snapPoints(c.id), th=8/S.pps, maxD=maxDurFor(c);
+  let moved=false;
+  e.preventDefault();
+  const mv=ev=>{
+    const dt=timeAtClient(ev.clientX)-t0; if(!moved&&Math.abs(dt*S.pps)<3) return; moved=true;
+    let hit=null;
+    if(edge==='l'){
+      let ns=o.start+dt; const s=snapT(ns,pts,th); ns=s.t; hit=s.hit;
+      const minS=c.type==='text'||c.type==='image'?-Infinity:o.start-o.in;
+      ns=clamp(ns,Math.max(0,minS),o.start+o.dur-1/P.fps);
+      const d=ns-o.start; c.start=ns; c.dur=o.dur-d; if(c.type!=='text') c.in=o.in+d;
+      c.kf=deepClone(o.kf); shiftKF(c,-d);
+    } else if(edge==='r'){
+      let ne=o.start+o.dur+dt; const s=snapT(ne,pts,th); ne=s.t; hit=s.hit;
+      c.dur=clamp(ne-o.start,1/P.fps,maxD);
+    } else {
+      let ns=Math.max(0,o.start+dt);
+      const s1=snapT(ns,pts,th), s2=snapT(ns+o.dur,pts,th);
+      if(s1.hit!=null&&(s2.hit==null||Math.abs(s1.t-ns)<=Math.abs(s2.t-ns-o.dur))){ ns=s1.t; hit=s1.hit; }
+      else if(s2.hit!=null){ ns=s2.t-o.dur; hit=s2.hit; }
+      c.start=Math.max(0,ns);
+      // vertical: change track (same kind only)
+      const under=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.track');
+      if(under){ const tr=trackById(under.dataset.track); if(tr&&tr.kind===trackById(o.track).kind) c.track=tr.id; }
+    }
+    showSnap(hit); S.dirtyTL=true; renderTimeline(); requestRender();
+  };
+  const up=()=>{
+    window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); showSnap(null);
+    if(moved){ resolveOverlap(c); changed(); closeGroup(); updateUndoBtns(); S.dirtyTL=true; renderTimeline(); renderInspector(); }
+  };
+  window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
+});
+$('#tracks').addEventListener('dblclick',e=>{ const ce=e.target.closest('.clip'); if(ce&&clipById(ce.dataset.clip)?.type==='text') $('#txtMain')?.focus(); });
+// timeline splitter
+$('#split').addEventListener('pointerdown',e=>{
+  const app=$('#app'), y0=e.clientY, h0=$('.tl').getBoundingClientRect().height;
+  $('#split').setPointerCapture(e.pointerId);
+  const mv=ev=>{ app.style.setProperty('--tl-h',clamp(h0-(ev.clientY-y0),140,window.innerHeight-260)+'px'); };
+  const up=()=>{ $('#split').removeEventListener('pointermove',mv); $('#split').removeEventListener('pointerup',up); localStorage.setItem('kcut_tlh',app.style.getPropertyValue('--tl-h')); S.dirtyTL=true; renderTimeline(); };
+  $('#split').addEventListener('pointermove',mv); $('#split').addEventListener('pointerup',up);
+});
+if(localStorage.getItem('kcut_tlh')) $('#app').style.setProperty('--tl-h',localStorage.getItem('kcut_tlh'));
+
+function setTool(t){ S.tool=t; $('#toolSel').classList.toggle('on',t==='sel'); $('#toolBlade').classList.toggle('on',t==='blade'); S.dirtyTL=true; renderTimeline(); }
+$('#toolSel').onclick=()=>setTool('sel'); $('#toolBlade').onclick=()=>setTool('blade');
+$('#snapBtn').onclick=()=>{ S.snap=!S.snap; $('#snapBtn').classList.toggle('on',S.snap); };
+$('#splitBtn').onclick=splitAtPlayhead; $('#delBtn').onclick=()=>deleteSel(false); $('#dupBtn').onclick=duplicateSel;
+
+/* ============================ drag & drop (bin → timeline, OS files → anywhere) ============================ */
+let dragMedia=null;
+$('#binList').addEventListener('dragstart',e=>{ const it=e.target.closest('.mitem'); if(!it) return; dragMedia=it.dataset.media; e.dataTransfer.setData('text/plain',dragMedia); e.dataTransfer.effectAllowed='copy'; });
+$('#binList').addEventListener('dragend',()=>{ dragMedia=null; $$('.lane.hot').forEach(l=>l.classList.remove('hot')); });
+document.addEventListener('dragover',e=>{
+  e.preventDefault();
+  const files=[...(e.dataTransfer?.types||[])].includes('Files');
+  $('#bin').classList.toggle('dropping',files&&!!e.target.closest?.('#bin'));
+  $$('.lane.hot').forEach(l=>l.classList.remove('hot'));
+  const lane=e.target.closest?.('.lane'); if(lane&&(dragMedia||files)) lane.classList.add('hot');
+});
+document.addEventListener('dragleave',e=>{ if(!e.relatedTarget) { $('#bin').classList.remove('dropping'); $$('.lane.hot').forEach(l=>l.classList.remove('hot')); } });
+document.addEventListener('drop',e=>{
+  e.preventDefault(); $('#bin').classList.remove('dropping'); $$('.lane.hot').forEach(l=>l.classList.remove('hot'));
+  const lane=e.target.closest?.('.lane');
+  const t=lane?Math.max(0,timeAtClient(e.clientX)):null;
+  if(e.dataTransfer.files?.length){ importFiles([...e.dataTransfer.files], lane?{t,track:lane.dataset.track}:null); return; }
+  if(dragMedia&&lane){
+    const m=P.media.find(m=>m.id===dragMedia); let tt=t;
+    if(S.snap) tt=snapT(t,snapPoints(),8/S.pps).t;
+    const c=addClipFromMedia(m,tt,lane.dataset.track);
+    if(c){ resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); }
+  }
+  dragMedia=null;
+});
+
+/* ============================ bin ============================ */
+function renderBin(){
+  const list=$('#binList');
+  if(!P.media.length){ list.innerHTML=`<div class="bin-empty">영상 · 이미지 · 음원을<br><b>여기로 끌어다 놓거나</b><br>위 <b>가져오기</b>를 누르세요</div>`; return; }
+  list.innerHTML=P.media.map(m=>{
+    const R=M.get(m.id)||{}; const th=R.thumbs?.[0];
+    const col=m.kind==='video'?'var(--c-video)':m.kind==='image'?'var(--c-image)':'var(--c-audio)';
+    return `<div class="mitem${R.missing?' missing':''}" draggable="true" data-media="${m.id}" title="${esc(m.name)}${R.missing?' — 파일을 다시 가져와 주세요':''}\n더블클릭: 플레이헤드 위치에 추가">
+      <div class="th" style="${th?`background-image:url(${th})`:''}">${th?'':m.kind==='audio'?ICON.music:ICON.film}</div>
+      <span class="kind" style="background:${col}">${({video:'영상',image:'이미지',audio:'음원'})[m.kind]}</span>
+      <button class="del" data-del="${m.id}" title="삭제">${ICON.x}</button>
+      <div class="nm">${esc(m.name)}</div><div class="meta">${m.kind==='image'?`${m.w}×${m.h}`:fmtDur(m.dur)}${m.w&&m.kind==='video'?` · ${m.h}p`:''}</div></div>`;
+  }).join('');
+}
+$('#binList').addEventListener('dblclick',e=>{
+  const it=e.target.closest('.mitem'); if(!it) return;
+  const m=P.media.find(m=>m.id===it.dataset.media); const c=addClipFromMedia(m,S.t); if(c){ changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); }
+});
+$('#binList').addEventListener('click',async e=>{
+  const id=e.target.closest('[data-del]')?.dataset.del; if(!id) return;
+  const n=P.clips.filter(c=>c.media===id).length;
+  if(n&&!confirm(`이 미디어를 쓰는 클립 ${n}개도 같이 지워져요. 삭제할까요?`)) return;
+  P.clips=P.clips.filter(c=>c.media!==id); P.media=P.media.filter(m=>m.id!==id);
+  const pool=pools.get(id); if(pool){ for(const e2 of pool){ e2.el.pause(); e2.el.removeAttribute('src'); } pools.delete(id); for(const [k,v] of assigned) if(pool.includes(v)) assigned.delete(k); }
+  const R=M.get(id); if(R?.url) URL.revokeObjectURL(R.url); M.delete(id); idbDel(id);
+  if(S.sel&&!clipById(S.sel)) S.sel=null;
+  changed(); renderBin(); S.dirtyTL=true; renderTimeline(); renderInspector();
+});
+
+/* ============================ selection & inspector ============================ */
+function select(id){ if(S.sel===id) return; S.sel=id; S.dirtyTL=true; renderTimeline(); renderInspector(); requestRender(); }
+
+function numRow(label,key,min,max,step,unit){
+  return `<div class="row" data-prop="${key}"><label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input class="num" type="number" step="${step}"><button class="kf" data-kf="${key}" title="키프레임 추가/삭제">${ICON.dia}</button></div>`;
+}
+function transOpts(sel){ return Object.entries(TRANS).map(([k,v])=>`<option value="${k}"${k===sel?' selected':''}>${v}</option>`).join(''); }
+function renderInspector(){
+  const c=selClip(), box=$('#insp');
+  if(!c){ $('#inspTitle').textContent='프로젝트'; box.innerHTML=projectPanel(); bindProjectPanel(); return; }
+  $('#inspTitle').textContent=({video:'영상 클립',image:'이미지 클립',audio:'오디오 클립',text:'자막'})[c.type];
+  let h='';
+  if(c.type==='text') h+=textPanel(c);
+  if(c.type!=='audio'){
+    h+=`<div class="sect"><h5>변형<span class="sp"></span><button class="btn sm" id="resetXf">초기화</button></h5>
+      ${numRow('위치 X','x',-P.w,P.w,1)}${numRow('위치 Y','y',-P.h,P.h,1)}${numRow('크기 %','scale',1,400,1)}${numRow('회전 °','rot',-180,180,.5)}${numRow('불투명도','opacity',0,100,1)}
+      ${c.type!=='text'?`<div class="row"><label>맞춤</label><div class="seg" id="fitSeg">${[['contain','화면에 맞춤'],['cover','꽉 채우기'],['none','원본 크기']].map(([k,v])=>`<button data-v="${k}" class="${c.fit===k?'on':''}">${v}</button>`).join('')}</div></div>`:''}
+      <div class="hint">◆를 누르면 현재 위치에 키프레임이 생겨요. 키프레임이 있는 값은 바꿀 때마다 그 지점에 키프레임이 자동으로 추가돼요.</div></div>`;
+  }
+  h+=`<div class="sect"><h5>화면 전환</h5>
+    <div class="row"><label>들어올 때</label><select class="grow" id="tinT">${transOpts(c.tin.type)}</select><input class="num" type="number" id="tinD" min="0.05" step="0.05" value="${c.tin.dur}" title="길이(초)"></div>
+    <div class="row"><label>나갈 때</label><select class="grow" id="toutT">${transOpts(c.tout.type)}</select><input class="num" type="number" id="toutD" min="0.05" step="0.05" value="${c.tout.dur}" title="길이(초)"></div>
+    <div class="hint">두 클립을 다른 트랙에 겹쳐 놓고 위쪽 클립에 페이드/가우시안을 주면 크로스 디졸브가 돼요. 소리도 같이 페이드돼요.</div></div>`;
+  if(c.type==='video'||c.type==='audio'){
+    h+=`<div class="sect"><h5>오디오</h5><div class="row"><label>볼륨</label><input type="range" id="volR" min="0" max="200" step="1" value="${c.vol}"><input class="num" type="number" id="volN" min="0" max="200" value="${c.vol}"></div></div>`;
+  }
+  h+=`<div class="sect"><h5>타이밍</h5>
+    <div class="row"><label>시작</label><input class="num" type="number" id="tStart" step="0.01" min="0" value="${c.start.toFixed(2)}" style="width:80px"><label style="width:auto">길이</label><input class="num" type="number" id="tDur" step="0.01" min="0.05" value="${c.dur.toFixed(2)}" style="width:80px"></div>
+    <div class="row"><button class="btn sm" id="iSplit">플레이헤드에서 자르기</button><button class="btn sm" id="iDup">복제</button><div class="sp"></div><button class="btn sm danger" id="iDel">삭제</button></div></div>`;
+  box.innerHTML=h;
+  bindClipPanel(c);
+  refreshInspectorValues();
+}
+function refreshInspectorValues(){
+  const c=selClip(); if(!c) return;
+  const lt=localT(c);
+  for(const row of $$('#insp [data-prop]')){
+    const k=row.dataset.prop, v=propAt(c,k,lt); const [r,n]=row.querySelectorAll('input');
+    if(document.activeElement!==n) n.value=Math.round(v*10)/10; r.value=v;
+    const b=row.querySelector('[data-kf]'); b.classList.toggle('has',!!c.kf[k]); b.classList.toggle('on',!!kfAt(c,k,lt));
+  }
+}
+function bindClipPanel(c){
+  for(const row of $$('#insp [data-prop]')){
+    const k=row.dataset.prop; const [r,n]=row.querySelectorAll('input');
+    const set=v=>{ if(isNaN(v)) return; setProp(c,k,v); changed(); refreshInspectorValues(); };
+    r.oninput=()=>set(+r.value); n.onchange=()=>set(+n.value);
+    row.querySelector('[data-kf]').onclick=()=>toggleKF(c,k);
+  }
+  $('#resetXf')&&($('#resetXf').onclick=()=>{ const pr=c.type==='text'?PRESETS[c.preset].p:{}; c.kf={}; c.p=Object.assign(baseProps(),c.type==='text'?{x:(pr.x||0)*P.w,y:(pr.y||0)*P.h,rot:pr.rot||0,opacity:pr.opacity??100}:{}); changed(); renderInspector(); renderTimeline(); });
+  $('#fitSeg')?.addEventListener('click',e=>{ const v=e.target.dataset.v; if(!v) return; c.fit=v; changed(); renderInspector(); });
+  const tr=()=>{ c.tin={type:$('#tinT').value,dur:Math.max(.05,+$('#tinD').value||.5)}; c.tout={type:$('#toutT').value,dur:Math.max(.05,+$('#toutD').value||.5)}; changed(); S.dirtyTL=true; renderTimeline(); };
+  ['#tinT','#tinD','#toutT','#toutD'].forEach(s=>$(s).onchange=tr);
+  if($('#volR')){ const sv=v=>{ c.vol=clamp(+v,0,200); $('#volR').value=c.vol; $('#volN').value=c.vol; changed(); S.dirtyTL=true; renderTimeline(); }; $('#volR').oninput=e=>sv(e.target.value); $('#volN').onchange=e=>sv(e.target.value); }
+  $('#tStart').onchange=e=>{ c.start=Math.max(0,+e.target.value); resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); };
+  $('#tDur').onchange=e=>{ c.dur=clamp(+e.target.value,1/P.fps,maxDurFor(c)); resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); };
+  $('#iSplit').onclick=splitAtPlayhead; $('#iDup').onclick=duplicateSel; $('#iDel').onclick=()=>deleteSel(false);
+  if(c.type==='text') bindTextPanel(c);
+}
+
+/* --- text panel --- */
+function textPanel(c){
+  const st=c.st, fonts=fontList();
+  const isSp=c.preset==='speaker', isTr=c.preset==='translate';
+  const accentLabel={title:'배경색',bubble:'풍선색',credit:'배경색',translate:'원문색',tsukkomi:'강조색'}[c.preset];
+  return `<div class="sect"><h5>텍스트</h5>
+    <textarea id="txtMain" rows="2" placeholder="자막 내용">${esc(c.text)}</textarea>
+    ${isTr?`<div class="row" style="margin-top:8px"><label>원문</label><input class="inp grow" id="txtSub" value="${esc(c.sub)}" placeholder="원문 (일본어 등)"></div>`:''}
+    ${isSp?`<div style="margin-top:10px"><div class="spk" id="spkList">${P.speakers.map(s=>`<button data-spk="${s.id}" class="${s.id===c.speaker?'on':''}"><i style="background:${s.color}"></i>${esc(s.name)}</button>`).join('')}<button data-spk="+" title="화자 추가">+</button></div>
+      <div class="row" style="margin-top:8px"><label>화자 이름</label><input class="inp grow" id="spName" value="${esc(speakerOf(c)?.name)}"><input type="color" id="spColor" value="${speakerOf(c)?.color}"></div>
+      <div class="hint">화자 이름·색을 바꾸면 그 화자의 모든 자막에 적용돼요.</div></div>`:''}
+  </div>
+  <div class="sect"><h5>프리셋</h5><div class="presets" id="presetGrid">${Object.entries(PRESETS).map(([k,p])=>`<button class="preset${k===c.preset?' on':''}" data-preset="${k}"><canvas width="320" height="140" data-pv="${k}"></canvas><span>${p.n}</span></button>`).join('')}</div></div>
+  <div class="sect"><h5>스타일<span class="sp"></span><button class="btn sm" id="applyAll" title="같은 프리셋의 모든 자막에 이 스타일 적용">같은 프리셋 전체 적용</button></h5>
+    <div class="row"><label>폰트</label><select class="grow" id="stFont">${fonts.map(f=>`<option value="${esc(f.f)}"${f.f===st.font?' selected':''}>${esc(f.n)}</option>`).join('')}</select>
+      <select id="stWeight" title="굵기">${[[400,'보통'],[700,'굵게'],[900,'아주 굵게']].map(([v,n])=>`<option value="${v}"${+st.weight===v?' selected':''}>${n}</option>`).join('')}</select>
+      <button class="btn sm icon" id="fontMore" title="웹폰트 추가"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <div id="fontBox" class="hidden" style="margin-bottom:8px">${webFontUI()}</div>
+    <div class="row"><label>크기</label><input type="range" id="stSizeR" min="12" max="260" value="${st.size}"><input class="num" type="number" id="stSize" value="${st.size}"></div>
+    ${isSp?'':`<div class="row"><label>글자색</label><input type="color" id="stFill1" value="${st.fill1}"><input type="color" id="stFill2" value="${st.fill2||st.fill1}" title="아래쪽 (그라데이션)"><span class="hint">위 → 아래</span></div>`}
+    ${isSp?'':`<div class="row"><label>테두리</label><input type="color" id="stStroke" value="${st.stroke||'#000000'}"><input type="range" id="stStrokeW" min="0" max="24" step=".5" value="${st.strokeW}"><span class="hint" style="width:26px">${st.strokeW}</span></div>`}
+    <div class="row"><label>바깥 테두리</label><input type="color" id="stStroke2" value="${st.stroke2||'#ffffff'}"><input type="range" id="stStroke2W" min="0" max="24" step=".5" value="${st.stroke2W}"><span class="hint" style="width:26px">${st.stroke2W}</span></div>
+    <div class="row"><label>그림자</label><input type="range" id="stShadow" min="0" max="40" value="${st.shadow}" class="grow"></div>
+    ${accentLabel?`<div class="row"><label>${accentLabel}</label><input type="color" id="stAccent" value="${st.accent||'#ffffff'}"></div>`:''}
+    <div class="row"><label>정렬</label><div class="seg" id="stAlign">${[['left','왼쪽'],['center','가운데'],['right','오른쪽']].map(([k,v])=>`<button data-v="${k}" class="${st.align===k?'on':''}">${v}</button>`).join('')}</div></div>
+    <div class="row"><label>등장 효과</label><select class="grow" id="stAnim">${Object.entries(ANIMS).map(([k,v])=>`<option value="${k}"${k===st.anim?' selected':''}>${v}</option>`).join('')}</select></div>
+  </div>`;
+}
+function bindTextPanel(c){
+  const ta=$('#txtMain');
+  ta.oninput=()=>{ c.text=ta.value; changed(); S.dirtyTL=true; renderTimeline(); ensureTextFonts(); };
+  ta.onkeydown=e=>{ if(e.key==='Escape') ta.blur(); };
+  $('#txtSub')&&($('#txtSub').oninput=e=>{ c.sub=e.target.value; changed(); ensureTextFonts(); });
+  $('#spkList')?.addEventListener('click',e=>{
+    const b=e.target.closest('[data-spk]'); if(!b) return;
+    if(b.dataset.spk==='+'){ const cols=['#ff8a00','#00a3c4','#e5484d','#6b7280']; const s={id:uid(),name:'화자'+(P.speakers.length+1),color:cols[P.speakers.length%4]}; P.speakers.push(s); c.speaker=s.id; }
+    else c.speaker=b.dataset.spk;
+    changed(); renderInspector(); S.dirtyTL=true; renderTimeline();
+  });
+  $('#spName')&&($('#spName').oninput=e=>{ speakerOf(c).name=e.target.value; changed(); S.dirtyTL=true; renderTimeline(); ensureTextFonts(); });
+  $('#spColor')&&($('#spColor').oninput=e=>{ speakerOf(c).color=e.target.value; changed(); });
+  $('#presetGrid').onclick=e=>{
+    const k=e.target.closest('[data-preset]')?.dataset.preset; if(!k||k===c.preset) return;
+    const pr=PRESETS[k]; const wasDefault=c.text===PRESETS[c.preset].text;
+    c.preset=k; c.st=deepClone(pr.st); P.lastPreset=k;
+    if(wasDefault) c.text=pr.text; if(k==='translate'&&!c.sub) c.sub=pr.sub;
+    c.kf={}; c.p=Object.assign(baseProps(),{x:(pr.p.x||0)*P.w,y:(pr.p.y||0)*P.h,rot:pr.p.rot||0,opacity:pr.p.opacity??100});
+    changed(); renderInspector(); S.dirtyTL=true; renderTimeline(); ensureTextFonts();
+  };
+  renderPresetThumbs();
+  const st=c.st, bindV=(id,key,num,ev='input')=>{ const el=$(id); if(!el) return; el.addEventListener(ev,()=>{ st[key]=num?+el.value:el.value; if(el.nextElementSibling?.classList.contains('hint')) el.nextElementSibling.textContent=el.value; changed(); if(key==='font'||key==='weight') ensureTextFonts(); }); };
+  bindV('#stFont','font'); bindV('#stWeight','weight',true,'change');
+  $('#fontMore').onclick=()=>{ $('#fontBox').classList.toggle('hidden'); $('#fontIn')?.focus(); }; bindWebFontUI();
+  const sz=v=>{ st.size=clamp(+v,6,400); $('#stSizeR').value=st.size; $('#stSize').value=st.size; changed(); };
+  $('#stSizeR').oninput=e=>sz(e.target.value); $('#stSize').onchange=e=>sz(e.target.value);
+  bindV('#stFill1','fill1'); bindV('#stFill2','fill2'); bindV('#stStroke','stroke'); bindV('#stStrokeW','strokeW',true);
+  bindV('#stStroke2','stroke2'); bindV('#stStroke2W','stroke2W',true); bindV('#stShadow','shadow',true); bindV('#stAccent','accent');
+  bindV('#stAnim','anim',false,'change');
+  $('#stAlign').onclick=e=>{ const v=e.target.dataset.v; if(!v) return; st.align=v; changed(); renderInspector(); };
+  $('#applyAll').onclick=()=>{ let n=0; for(const x of P.clips) if(x!==c&&x.type==='text'&&x.preset===c.preset){ x.st=deepClone(c.st); n++; } changed(); toast(`${n}개 자막에 적용했어요`); };
+}
+function renderPresetThumbs(){
+  for(const pc of $$('canvas[data-pv]')){
+    const k=pc.dataset.pv, g=pc.getContext('2d'), pr=PRESETS[k];
+    g.setTransform(1,0,0,1,0,0); const grd=g.createLinearGradient(0,0,320,140); grd.addColorStop(0,'#5b6178'); grd.addColorStop(1,'#3a3f52'); g.fillStyle=grd; g.fillRect(0,0,320,140);
+    const fake={type:'text',preset:k,text:({basic:'기본 자막',speaker:'안녕하세요',impact:'대박!!',tsukkomi:'아니잖아',inner:'(두근두근)',translate:'번역 자막',title:'【키리누키】',bubble:'에엣?!',niconico:'ㅋㅋㅋㅋㅋ',credit:'출처: 채널명'})[k],
+      sub:'原文', st:deepClone(pr.st), speaker:P.speakers[0]?.id, p:baseProps(), kf:{}, dur:1};
+    const base=fake.st.size, s=({impact:.42,title:.55,credit:.85,bubble:.6})[k]||(54/base);
+    g.save(); g.translate(k==='title'?24:k==='credit'?296:160, k==='speaker'?84:k==='translate'?82:72); g.rotate((pr.p.rot||0)*Math.PI/180*.6); g.scale(s,s);
+    if(k==='niconico'){ fake.st.align='center'; outlinedLines(g,[fake.text],fake.st,fake.st.size); }
+    else drawText(g,fake,0.5);
+    g.restore();
+  }
+}
+
+/* --- project panel --- */
+function projectPanel(){
+  const res=[[1920,1080,'1080p 가로'],[1280,720,'720p 가로'],[1080,1920,'쇼츠 세로'],[1080,1080,'정사각형'],[3840,2160,'4K']];
+  return `<div class="insp-empty">클립을 선택하면 여기서 크기·위치·투명도·전환·자막 스타일을 바꿀 수 있어요.</div>
+  <div class="sect"><h5>프로젝트 설정</h5>
+    <div class="row"><label>해상도</label><select class="grow" id="pRes">${res.map(([w,h,n])=>`<option value="${w}x${h}"${P.w===w&&P.h===h?' selected':''}>${n} (${w}×${h})</option>`).join('')}</select></div>
+    <div class="row"><label>프레임</label><div class="seg" id="pFps">${[24,30,60].map(f=>`<button data-v="${f}" class="${P.fps===f?'on':''}">${f}fps</button>`).join('')}</div></div>
+    <div class="row"><label>배경색</label><input type="color" id="pBg" value="${P.bg}"></div>
+  </div>
+  <div class="sect"><h5>자막 폰트 추가</h5>
+    ${webFontUI()}
+    <div class="hint" style="margin-top:6px">${P.fonts.length?'추가된 폰트: '+P.fonts.flatMap(f=>f.families).map(esc).join(', '):'기본으로 노토 산스·검은고딕·주아·도현 등 11종이 들어 있어요.'}</div>
+  </div>
+  <div class="sect"><h5>단축키</h5><div class="keys">
+    <span><kbd>Space</kbd></span><span>재생 / 정지</span>
+    <span><kbd>⌘</kbd><kbd>B</kbd></span><span>플레이헤드에서 자르기</span>
+    <span><kbd>A</kbd> / <kbd>B</kbd></span><span>선택 도구 / 블레이드 도구</span>
+    <span><kbd>T</kbd></span><span>자막 추가 (마지막 프리셋)</span>
+    <span><kbd>Del</kbd></span><span>삭제 · <kbd>⇧</kbd>Del 틈 메우며 삭제</span>
+    <span><kbd>⌘</kbd><kbd>D</kbd></span><span>복제</span>
+    <span><kbd>←</kbd> <kbd>→</kbd></span><span>1프레임 이동 (<kbd>⇧</kbd> 1초)</span>
+    <span><kbd>↑</kbd> <kbd>↓</kbd></span><span>이전 / 다음 편집점</span>
+    <span><kbd>N</kbd></span><span>스냅 켜기/끄기</span>
+    <span><kbd>⌘</kbd><kbd>+</kbd> <kbd>⌘</kbd><kbd>−</kbd></span><span>타임라인 확대/축소 · <kbd>⇧</kbd><kbd>Z</kbd> 맞춤</span>
+    <span><kbd>⌘</kbd><kbd>Z</kbd></span><span>실행 취소 · <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Z</kbd> 다시</span>
+  </div><p class="hint" style="margin:10px 0 0">화면에서 클립을 끌면 이동, 모서리는 크기, 위쪽 동그라미는 회전 (<kbd>⇧</kbd> 15° 단위). 가운데 근처에서 자동으로 붙어요 (<kbd>⌥</kbd> 누르면 해제).</p></div>`;
+}
+function bindProjectPanel(){
+  $('#pRes').onchange=e=>{ const [w,h]=e.target.value.split('x').map(Number); const kx=w/P.w, ky=h/P.h; for(const c of P.clips){ c.p.x*=kx; c.p.y*=ky; for(const k of ['x','y']) (c.kf[k]||[]).forEach(f=>f.v*=k==='x'?kx:ky); } P.w=w; P.h=h; resizeCanvas(); changed(); };
+  $('#pFps').onclick=e=>{ const v=+e.target.dataset.v; if(!v) return; P.fps=v; changed(); renderInspector(); fitStage(); };
+  $('#pBg').oninput=e=>{ P.bg=e.target.value; changed(); };
+  bindWebFontUI();
+}
+
+/* ============================ bulk subtitles ============================ */
+function openModal(id){ $(id).classList.add('on'); }
+$$('.modal').forEach(m=>m.addEventListener('click',e=>{ if(e.target===m||e.target.closest('[data-close]')) m.classList.remove('on'); }));
+$('#bulkBtn').onclick=()=>{ $('#bulkPreset').innerHTML=Object.entries(PRESETS).map(([k,p])=>`<option value="${k}"${k===(P.lastPreset||'basic')?' selected':''}>${p.n}</option>`).join(''); openModal('#bulkModal'); setTimeout(()=>$('#bulkText').focus(),30); };
+$('#bulkGo').onclick=()=>{
+  const lines=$('#bulkText').value.split('\n').map(s=>s.trim()).filter(Boolean); if(!lines.length) return;
+  const pk=$('#bulkPreset').value, dur=Math.max(.3,+$('#bulkDur').value||2);
+  let t=S.t; const track=findFreeTrack('v',t,dur*lines.length,topTextTrack());
+  for(let ln of lines){
+    let speaker;
+    if(pk==='speaker'){ const m=ln.match(/^([^:：]{1,12})[:：]\s*(.+)$/); if(m){ let s=P.speakers.find(s=>s.name===m[1].trim()); if(!s){ const cols=['#2f9bff','#ff5fa2','#22b877','#9a5fff','#ff8a00','#00a3c4']; s={id:uid(),name:m[1].trim(),color:cols[P.speakers.length%cols.length]}; P.speakers.push(s); } speaker=s.id; ln=m[2]; } }
+    const c=makeTextClip(pk,t,ln.replace(/\s*\/\s*/g,'\n'),{dur,speaker,track});
+    c.track=track; P.clips.push(c); resolveOverlap(c); t+=dur;
+  }
+  P.lastPreset=pk; $('#bulkModal').classList.remove('on'); $('#bulkText').value='';
+  changed(); S.dirtyTL=true; renderTimeline(); ensureTextFonts(); toast(`자막 ${lines.length}개를 추가했어요`);
+};
+
+/* ============================ export ============================ */
+function pickMime(){
+  const c=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  return c.find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
+}
+$('#exportBtn').onclick=()=>{
+  if(!P.clips.length){ toast('타임라인이 비어 있어요'); return; }
+  const mime=pickMime(); $('#expFmt').textContent=mime?(mime.startsWith('video/mp4')?'MP4 (H.264)':'WebM — 이 브라우저는 MP4 녹화를 지원하지 않아요'):'이 브라우저는 녹화를 지원하지 않아요';
+  $('#expRange button[data-v="sel"]').disabled=!selClip();
+  openModal('#exportModal');
+};
+for(const id of ['#expRange','#expQ']) $(id).onclick=e=>{ const b=e.target.closest('button'); if(!b||b.disabled) return; $$(id+' button').forEach(x=>x.classList.toggle('on',x===b)); };
+let rec=null, recChunks=[];
+$('#expGo').onclick=async()=>{
+  $('#exportModal').classList.remove('on');
+  const mime=pickMime(); if(!mime){ alert('이 브라우저는 MediaRecorder를 지원하지 않아요.'); return; }
+  const range=$('#expRange .on').dataset.v, c=selClip();
+  const [a,b]=range==='sel'&&c?[c.start,clipEnd(c)]:[0,projDur()];
+  const bps=+$('#expQ .on').dataset.v*1e6;
+  pause(); select(null);
+  ensureAudio(); await actx.resume();
+  await ensureTextFonts(); try{ await document.fonts.ready; }catch(e){}
+  S.exporting=true; S.expStart=a; S.expEnd=b; ov.innerHTML='';
+  // pre-roll: seat every element at its start frame so the first frames aren't black
+  S.t=a; syncMedia(a); await waitSeeks(); drawFrame();
+  const stream=cv.captureStream(P.fps);
+  recDest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+  recChunks=[]; rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:192000});
+  rec.ondataavailable=e=>{ if(e.data.size) recChunks.push(e.data); };
+  rec.onstop=()=>{
+    const type=mime.split(';')[0]; const blob=new Blob(recChunks,{type});
+    if(!S._expCancel) download((P.name||'kiricut').replace(/[\\/:*?"<>|]/g,'_')+(type==='video/mp4'?'.mp4':'.webm'),blob);
+    S._expCancel=false;
+  };
+  $('#recBox').classList.add('on'); $('#app').style.pointerEvents='none'; $('#recBox').style.pointerEvents='auto';
+  rec.start(250);
+  play(a);
+  S._expTick=setInterval(()=>{ const p=(S.t-a)/Math.max(.01,b-a); $('#recBar').style.width=(p*100)+'%'; $('#recMsg').textContent=`내보내는 중 ${fmtTC(S.t-a)} / ${fmtTC(b-a)}`; },200);
+};
+function waitSeeks(){ return new Promise(res=>{ const t0=performance.now(); const chk=()=>{ const busy=[...assigned.values()].some(e=>e.el.seeking||e.el.readyState<2); if(!busy||performance.now()-t0>4000) res(); else setTimeout(chk,40); }; chk(); }); }
+function finishExport(){
+  clearInterval(S._expTick);
+  setTimeout(()=>{ if(rec&&rec.state!=='inactive') rec.stop(); S.exporting=false; $('#recBox').classList.remove('on'); $('#app').style.pointerEvents=''; requestRender(); toast(S._expCancel?'내보내기를 중지했어요':'내보내기 완료!'); },150);
+}
+$('#recStop').onclick=()=>{ S._expCancel=true; pause(); finishExport(); };
+function download(name,blob){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); }
+$('#pngBtn').onclick=()=>{ pause(); drawFrame(); cv.toBlob(b=>download((P.name||'frame')+'_'+fmtTC(S.t).replace(/[:.]/g,'')+'.png',b),'image/png'); };
+
+/* ============================ keyboard ============================ */
+document.addEventListener('keydown',e=>{
+  if(S.exporting) return;
+  const tag=document.activeElement?.tagName, typing=tag==='TEXTAREA'||(tag==='INPUT'&&!['range','color','checkbox'].includes(document.activeElement.type))||tag==='SELECT';
+  const mod=e.metaKey||e.ctrlKey;
+  if(mod&&e.key.toLowerCase()==='z'&&!typing){ e.preventDefault(); e.shiftKey?redo():undo(); return; }
+  if(mod&&e.key.toLowerCase()==='y'&&!typing){ e.preventDefault(); redo(); return; }
+  if(typing) return;
+  const k=e.key;
+  if(k===' '){ e.preventDefault(); togglePlay(); }
+  else if(mod&&k.toLowerCase()==='b'){ e.preventDefault(); splitAtPlayhead(); }
+  else if(mod&&k.toLowerCase()==='d'){ e.preventDefault(); duplicateSel(); }
+  else if(mod&&(k==='='||k==='+')){ e.preventDefault(); setZoom(S.pps*1.4); }
+  else if(mod&&k==='-'){ e.preventDefault(); setZoom(S.pps/1.4); }
+  else if(mod) return;
+  else if(k==='Delete'||k==='Backspace'){ e.preventDefault(); deleteSel(e.shiftKey); }
+  else if(k==='ArrowLeft'){ e.preventDefault(); seek(S.t-(e.shiftKey?1:1/P.fps)); }
+  else if(k==='ArrowRight'){ e.preventDefault(); seek(S.t+(e.shiftKey?1:1/P.fps)); }
+  else if(k==='ArrowUp'||k==='ArrowDown'){ e.preventDefault(); const pts=[...new Set([0,...P.clips.flatMap(c=>[c.start,clipEnd(c)])])].sort((a,b)=>a-b);
+    const n=k==='ArrowUp'?[...pts].reverse().find(p=>p<S.t-1e-3):pts.find(p=>p>S.t+1e-3); if(n!=null) seek(n); }
+  else if(k==='Home') seek(0); else if(k==='End') seek(projDur());
+  else if(k==='a'||k==='A') setTool('sel');
+  else if(k==='b'||k==='B') setTool('blade');
+  else if(k==='t'||k==='T'){ e.preventDefault(); addText(); }
+  else if(k==='n'||k==='N') $('#snapBtn').click();
+  else if(k==='Z'&&e.shiftKey) fitTimeline();
+  else if(k==='Escape') select(null);
+});
+
+/* ============================ misc wiring & boot ============================ */
+$('#projName').oninput=e=>{ P.name=e.target.value; changed(); };
+$('#newBtn').onclick=async()=>{
+  if(!confirm('지금 프로젝트와 가져온 미디어를 모두 지우고 새로 시작할까요?')) return;
+  pause(); for(const pool of pools.values()) for(const e of pool){ e.el.pause(); e.el.removeAttribute('src'); }
+  pools.clear(); assigned.clear(); for(const R of M.values()) R.url&&URL.revokeObjectURL(R.url); M.clear();
+  await idbClear(); P=newProject(); S.sel=null; S.t=0; undoStack=[]; redoStack=[]; histBase=JSON.stringify(P);
+  scheduleSave(); fullRefresh();
+};
+function fullRefresh(){ $('#projName').value=P.name||''; resizeCanvas(); renderBin(); S.dirtyTL=true; renderTimeline(); renderInspector(); updateUndoBtns(); requestRender(); }
+window.addEventListener('resize',()=>{ S.dirtyTL=true; renderTimeline(); });
+window.addEventListener('beforeunload',()=>{ try{ localStorage.setItem(LS,JSON.stringify(P)); localStorage.setItem(LS+'_ts',Date.now()); }catch(e){} });
+
+(async function boot(){
+  updatePlayBtn();
+  try{
+    let raw=localStorage.getItem(LS); const lts=+localStorage.getItem(LS+'_ts')||0;
+    const ib=await idbGet('__project').catch(()=>null);
+    if(ib&&ib.j&&ib.ts>lts) raw=ib.j;   // IndexedDB copy is newer (e.g. localStorage didn't flush)
+    if(raw){ const d=JSON.parse(raw); if(d&&d.v===1) P=Object.assign(newProject(),d); }
+    P.fonts=(P.fonts||[]).filter(f=>f.families);
+  }catch(e){}
+  histBase=JSON.stringify(P);
+  fullRefresh();
+  restoreFonts();
+  await restoreMedia();
+  renderBin(); S.dirtyTL=true; renderTimeline(); requestRender();
+  if(projDur()>0) fitTimeline();
+  ensureTextFonts().then(requestRender);
+})();
+</script>
+</body>
+</html>
