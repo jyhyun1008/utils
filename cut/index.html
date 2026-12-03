@@ -173,6 +173,10 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
 .track{display:flex;border-bottom:1px solid var(--border);position:relative}
 .track.v{height:58px}.track.a{height:48px}
 .track.sepline{border-bottom:2px solid var(--border-2)}
+.track.main .lane{background:color-mix(in srgb,var(--accent) 7%,var(--surface-2))}
+.track.main .th-head b{color:var(--accent)}
+.mainTag{font-size:9px;font-weight:700;padding:1px 4px;white-space:nowrap;flex:none;border-radius:4px;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);margin-left:-2px}
+#insline{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:var(--accent);border-radius:2px;pointer-events:none;display:none;z-index:6;box-shadow:0 0 0 1px var(--surface)}
 .th-head{position:sticky;left:0;z-index:15;width:var(--hw);flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);display:flex;align-items:center;gap:2px;padding:0 6px}
 .th-head b{font-size:11px;font-weight:900;width:24px;color:var(--sub)}
 .th-head .kf{width:24px;height:24px}
@@ -480,7 +484,7 @@ const DEFAULT_SPEAKERS=[{id:'s1',name:'화자1',color:'#2f9bff'},{id:'s2',name:'
 /* ============================ project state ============================ */
 function newProject(){
   return { v:1, name:'새 키리누키', w:1920, h:1080, fps:30, bg:'#000000',
-    tracks:[{id:'v1',kind:'v'},{id:'v2',kind:'v'},{id:'v3',kind:'v'},{id:'a1',kind:'a'},{id:'a2',kind:'a'}],
+    tracks:[{id:'main',kind:'v',main:true},{id:'v1',kind:'v'},{id:'v2',kind:'v'},{id:'a1',kind:'a'},{id:'a2',kind:'a'}],
     clips:[], media:[], speakers:deepClone(DEFAULT_SPEAKERS), lastPreset:'basic', fonts:[] };
 }
 let P=newProject();
@@ -499,7 +503,8 @@ const projDur=()=>P.clips.reduce((m,c)=>Math.max(m,clipEnd(c)),0);
 const speakerOf=c=>c.type==='text'&&c.preset==='speaker'?P.speakers.find(s=>s.id===c.speaker)||P.speakers[0]:null;
 const visTracks=()=>P.tracks.filter(t=>t.kind==='v');   // index 0 = bottom layer
 const audTracks=()=>P.tracks.filter(t=>t.kind==='a');
-function trackLabel(t){ const list=t.kind==='v'?visTracks():audTracks(); return (t.kind==='v'?'V':'A')+(list.indexOf(t)+1); }
+function trackLabel(t){ return t.kind==='v'?'V'+visTracks().indexOf(t):'A'+(audTracks().indexOf(t)+1); }
+function ensureMain(){ if(!P.tracks.some(t=>t.main)) P.tracks.unshift({id:'main',kind:'v',main:true}); }
 
 /* ============================ history ============================ */
 let undoStack=[], redoStack=[], histBase=JSON.stringify(P), groupTimer=null;
@@ -602,12 +607,75 @@ async function restoreMedia(){
 $('#importBtn').onclick=()=>$('#fileInput').click();
 $('#fileInput').onchange=e=>{ importFiles([...e.target.files]); e.target.value=''; };
 
+/* ============================ main storyline (V0) ============================
+   V0 is magnetic: its clips are always packed end-to-end from 0, no gaps.
+   A clip on any other track is attached to the V0 clip under its start point and
+   travels with it (anchored to the source frame, so subtitles stay on the right line). */
+const isMainTrack=id=>!!trackById(id)?.main;
+const mainTrackId=()=>P.tracks.find(t=>t.main)?.id;
+const mainClips=()=>P.clips.filter(c=>isMainTrack(c.track)).sort((a,b)=>a.start-b.start);
+const mainEnd=()=>{ const m=mainClips(); return m.length?clipEnd(m[m.length-1]):0; };
+function parentOf(c,mains){ if(isMainTrack(c.track)) return null; return mains.find(m=>c.start>=m.start-1e-3&&c.start<clipEnd(m)-1e-3)||null; }
+function mainSnap(){
+  const mains=mainClips();
+  const anchor=new Map(mains.map((m,i)=>[m.id,{a:m.start-m.in,s:m.start,dur:m.dur,i}]));
+  const links=[]; for(const c of P.clips){ const p=parentOf(c,mains); if(p) links.push({c,p:p.id,start:c.start}); }
+  return {anchor,links,order:mains.map(m=>m.id)};
+}
+function packMain(key){
+  let t=0; const list=P.clips.filter(c=>isMainTrack(c.track));
+  list.sort(key?(a,b)=>key(a)-key(b):(a,b)=>a.start-b.start);
+  for(const c of list){ c.start=t; t+=c.dur; }
+}
+// pack V0 and carry attached clips along; returns the clips that moved
+function mainApply(snap,{exclude,key}={}){
+  packMain(key);
+  const moved=[], drop=new Set();
+  for(const L of snap.links){
+    if(exclude?.has(L.c.id)||!P.clips.includes(L.c)) continue;
+    const p=clipById(L.p), A=snap.anchor.get(L.p); let ns;
+    if(p) ns=L.start+(p.start-p.in)-A.a;
+    else{ // its V0 clip was deleted: delete it too unless it sticks out past that clip
+      if(L.start+L.c.dur<=A.s+A.dur+1e-3){ drop.add(L.c); continue; }
+      const next=snap.order.slice(A.i+1).map(clipById).find(x=>x&&isMainTrack(x.track));
+      ns=next?next.start:mainEnd();
+    }
+    ns=Math.max(0,ns); if(Math.abs(ns-L.c.start)>1e-6){ L.c.start=ns; moved.push(L.c); }
+  }
+  if(drop.size) P.clips=P.clips.filter(c=>!drop.has(c));
+  return moved;
+}
+// attached clips that landed on top of something get bumped to a free track
+function fixCollisions(list){
+  for(const c of list){
+    if(!P.clips.includes(c)||isMainTrack(c.track)) continue;
+    const clash=P.clips.some(x=>x!==c&&x.track===c.track&&x.start<clipEnd(c)-1e-3&&clipEnd(x)>c.start+1e-3);
+    if(clash) c.track=findFreeTrack(trackById(c.track).kind,c.start,c.dur,null,c.type==='text');
+  }
+}
+// edit points of V0 (start of every clip + the end); returns the one nearest to t
+function nearestEdit(t,skip){
+  const m=mainClips().filter(c=>!skip?.has(c.id));
+  const pts=[...m.map(c=>c.start), m.length?clipEnd(m[m.length-1]):0];
+  let best=pts[0], bd=Infinity; for(const p of pts){ const d=Math.abs(p-t); if(d<bd){ bd=d; best=p; } }
+  return {t:best, before:m.find(c=>Math.abs(c.start-best)<1e-6)||null};
+}
+// insert `list` (in order) into V0 at the edit point nearest t; everything after moves right
+function insertMain(list,t){
+  const snap=mainSnap(); const {t:at}=nearestEdit(t);
+  const key=new Map(); mainClips().forEach(c=>key.set(c.id,c.start<at-1e-6?c.start:c.start+1e6));
+  list.forEach((c,i)=>{ c.track=mainTrackId(); if(!P.clips.includes(c)) P.clips.push(c); key.set(c.id,at+i*1e-3); });
+  const moved=mainApply(snap,{key:c=>key.get(c.id)}); fixCollisions(moved);
+  return list;
+}
+const useMainFor=m=>m.kind!=='audio'&&(mainClips().length>0||!P.clips.some(c=>c.type!=='audio'));
+
 /* ============================ clips ============================ */
 function baseProps(){ return {x:0,y:0,scale:100,rot:0,opacity:100}; }
 function findFreeTrack(kind,start,dur,prefer,topDown){
-  let list=kind==='v'?visTracks():audTracks(); if(topDown) list=[...list].reverse();
+  let list=(kind==='v'?visTracks():audTracks()).filter(t=>!t.main); if(topDown) list=[...list].reverse();
   const free=t=>!P.clips.some(c=>c.track===t.id && c.start<start+dur-1e-3 && clipEnd(c)>start+1e-3);
-  if(prefer){ const t=trackById(prefer); if(t&&t.kind===kind&&free(t)) return t.id; }
+  if(prefer){ const t=trackById(prefer); if(t&&!t.main&&t.kind===kind&&free(t)) return t.id; }
   for(const t of list) if(free(t)) return t.id;
   const t={id:uid(),kind}; P.tracks.push(t); return t.id;
 }
@@ -617,6 +685,7 @@ function addClipFromMedia(m,t,trackId){
   const dur=m.kind==='image'?5:(m.dur||5);
   const c={id:uid(), type:m.kind, media:m.id, start:Math.max(0,t), dur, in:0, p:baseProps(), kf:{}, vol:100, tin:{type:'none',dur:.5}, tout:{type:'none',dur:.5}, fit:'contain'};
   if(trackId&&trackById(trackId)?.kind!==kind) trackId=null;
+  if(kind==='v'&&(trackId?isMainTrack(trackId):useMainFor(m))){ insertMain([c],t); S.sel=c.id; return c; }
   c.track=findFreeTrack(kind,c.start,dur,trackId);
   P.clips.push(c); S.sel=c.id; return c;
 }
@@ -661,9 +730,11 @@ function splitAtPlayhead(){
 }
 function deleteSel(ripple){
   const list=selClips(); if(!list.length) return;
+  const snap=mainSnap();
   P.clips=P.clips.filter(x=>!list.includes(x));
+  fixCollisions(mainApply(snap));   // V0 always closes up; attached clips follow
   if(ripple){ // close gaps per track, later clips first so earlier shifts don't double count
-    for(const c of [...list].sort((a,b)=>b.start-a.start))
+    for(const c of [...list].filter(c=>!isMainTrack(c.track)).sort((a,b)=>b.start-a.start))
       for(const x of P.clips) if(x.track===c.track && x.start>=clipEnd(c)-1e-3) x.start-=c.dur;
   }
   setSel([]); commit(); S.dirtyTL=true; renderTimeline(); renderInspector();
@@ -671,8 +742,15 @@ function deleteSel(ripple){
 // place clones of `list` so the group's earliest clip starts at t; keeps relative timing and tracks when free
 function placeGroup(list,t){
   const g0=Math.min(...list.map(c=>c.start)); const out=[];
-  for(const c of [...list].sort((a,b)=>a.start-b.start)){
-    const d=deepClone(c); d.id=uid(); d.start=t+(c.start-g0);
+  // V0 clips are inserted at the nearest edit point; the rest keep their offset to them
+  const mains=[...list].filter(c=>isMainTrack(c.track)).sort((a,b)=>a.start-b.start);
+  if(mains.length){
+    const want=t+(mains[0].start-g0), at=nearestEdit(want).t;
+    const ds=mains.map(c=>{ const d=deepClone(c); d.id=uid(); return d; });
+    insertMain(ds,at); out.push(...ds); t+=at-want;
+  }
+  for(const c of [...list].filter(c=>!isMainTrack(c.track)).sort((a,b)=>a.start-b.start)){
+    const d=deepClone(c); d.id=uid(); d.start=Math.max(0,t+(c.start-g0));
     const kind=trackById(c.track)?.kind||(c.type==='audio'?'a':'v');
     d.track=findFreeTrack(kind,d.start,d.dur,trackById(c.track)?c.track:null);
     P.clips.push(d); out.push(d);
@@ -693,6 +771,7 @@ function pasteClips(){
 }
 /* overwrite edit: whatever `c` now covers on its track gets trimmed / split / removed */
 function resolveOverlap(c){
+  if(isMainTrack(c.track)) return;
   const a=c.start, b=clipEnd(c);
   for(const x of [...P.clips]){
     if(x===c||x.track!==c.track) continue;
@@ -1160,11 +1239,11 @@ function renderTimeline(){
   let h='';
   list.forEach((tr,i)=>{
     const isV=tr.kind==='v';
-    h+=`<div class="track ${tr.kind}${tr.hidden||(!isV&&tr.muted)?' off':''}${isV&&i===lastV?' sepline':''}" data-track="${tr.id}">
-      <div class="th-head"><b>${trackLabel(tr)}</b>
+    h+=`<div class="track ${tr.kind}${tr.main?' main':''}${tr.hidden||(!isV&&tr.muted)?' off':''}${isV&&i===lastV?' sepline':''}" data-track="${tr.id}">
+      <div class="th-head" ${tr.main?'title="메인 트랙: 빈틈 없이 이어 붙고, 다른 트랙의 클립이 여기 클립에 붙어서 같이 움직여요"':''}><b>${trackLabel(tr)}</b>${tr.main?'<span class="mainTag">메인</span>':''}
         ${isV?`<button class="kf${tr.hidden?' off':''}" data-act="hide" title="트랙 숨기기">${tr.hidden?ICON.eyeOff:ICON.eye}</button>`:''}
         <button class="kf${tr.muted?' off':''}" data-act="mute" title="음소거">${tr.muted?ICON.mute:ICON.vol}</button>
-        ${P.clips.some(c=>c.track===tr.id)?'':`<button class="kf" data-act="rmtrack" title="트랙 삭제">${ICON.x}</button>`}
+        ${tr.main||P.clips.some(c=>c.track===tr.id)?'':`<button class="kf" data-act="rmtrack" title="트랙 삭제">${ICON.x}</button>`}
       </div><div class="lane" data-track="${tr.id}">${P.clips.filter(c=>c.track===tr.id).map(clipHTML).join('')}</div></div>`;
   });
   $('#tracks').innerHTML=h;
@@ -1222,6 +1301,7 @@ function snapT(t,pts,thresh){
   let best=null, bd=thresh; for(const p of pts){ const d=Math.abs(p-t); if(d<bd){ bd=d; best=p; } }
   return best==null?{t,hit:null}:{t:best,hit:best};
 }
+if(!$('#insline')) $('#snapline').insertAdjacentHTML('afterend','<div id="insline"></div>');
 function showSnap(t){ const s=$('#snapline'); if(t==null){ s.style.display='none'; return; } s.style.display='block'; s.style.left=(hw()+t*S.pps)+'px'; }
 
 // ruler scrub
@@ -1254,6 +1334,12 @@ $('#tracks').addEventListener('pointerdown',e=>{
   const th=8/S.pps, maxD=maxDurFor(c);
   const gMin=Math.min(...og.map(g=>g.start)), gEnd=Math.max(...group.map(clipEnd));
   let moved=false; const altDup=e.altKey&&!edge;
+  const snap0=mainSnap(), cMain=isMainTrack(c.track);
+  // clips attached to a V0 clip that's being dragged ride along with it (set on release)
+  const groupMainIds=new Set(group.filter(x=>isMainTrack(x.track)).map(x=>x.id));
+  const riders=new Set(snap0.links.filter(L=>groupMainIds.has(L.p)).map(L=>L.c.id));
+  const insAt=()=>{ const ins=og.filter(g=>isMainTrack(g.c.track)).map(g=>g.c); if(!ins.length) return null;
+    return nearestEdit(Math.min(...ins.map(x=>x.start)),gIds).t; };
   e.preventDefault();
   const mv=ev=>{
     const dt=timeAtClient(ev.clientX)-t0; if(!moved&&Math.abs(dt*S.pps)<3) return;
@@ -1266,9 +1352,11 @@ $('#tracks').addEventListener('pointerdown',e=>{
       ns=clamp(ns,Math.max(0,minS),o.start+o.dur-1/P.fps);
       const d=ns-o.start; c.start=ns; c.dur=o.dur-d; if(c.type!=='text') c.in=o.in+d;
       c.kf=deepClone(o.kf); shiftKF(c,-d);
+      if(cMain) mainApply(snap0);   // ripple trim
     } else if(edge==='r'){
       let ne=o.start+o.dur+dt; const s=snapT(ne,pts,th); ne=s.t; hit=s.hit;
       c.dur=clamp(ne-o.start,1/P.fps,maxD);
+      if(cMain) mainApply(snap0);
     } else {
       // snap the group's leading or trailing edge, then shift every member by the same amount
       let d=Math.max(-gMin,dt);
@@ -1285,6 +1373,7 @@ $('#tracks').addEventListener('pointerdown',e=>{
         const dest=og.map(g=>{ const tr=trackById(g.track); const l=tr.kind==='v'?visTracks():audTracks(); return l[l.indexOf(tr)+shift]; });
         if(dest.every(Boolean)) og.forEach((g,i)=>g.c.track=dest[i].id);
       }
+      const ia=insAt(); if(ia!=null){ $('#insline').style.display='block'; $('#insline').style.left=(hw()+ia*S.pps)+'px'; hit=null; } else $('#insline').style.display='none';
     }
     showSnap(hit); S.dirtyTL=true; renderTimeline(); requestRender();
   };
@@ -1292,7 +1381,17 @@ $('#tracks').addEventListener('pointerdown',e=>{
     window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); showSnap(null);
     $('#tlScroll').style.cursor='';
     if(!moved&&og.length>1) select(c.id); // plain click inside a group narrows to that clip
-    if(moved){ for(const g of og) resolveOverlap(g.c); changed(); closeGroup(); updateUndoBtns(); S.dirtyTL=true; renderTimeline(); renderInspector(); }
+    $('#insline').style.display='none';
+    if(moved&&!edge){
+      // V0 members drop in at the nearest edit point; everything else in V0 closes up
+      const at=insAt(), key=new Map();
+      for(const x of mainClips()) if(!gIds.has(x.id)) key.set(x.id,at!=null&&x.start>=at-1e-6?x.start+1e6:x.start);
+      og.filter(g=>isMainTrack(g.c.track)).sort((a,b)=>a.c.start-b.c.start).forEach((g,i)=>key.set(g.c.id,at+i*1e-3));
+      const excl=new Set([...gIds].filter(id=>!riders.has(id)));
+      const mv2=mainApply(snap0,{exclude:excl,key:x=>key.get(x.id)});
+      for(const g of og) resolveOverlap(g.c); fixCollisions(mv2);
+    } else if(moved&&cMain) fixCollisions(mainApply(snap0));
+    if(moved){ if(edge) resolveOverlap(c); changed(); closeGroup(); updateUndoBtns(); S.dirtyTL=true; renderTimeline(); renderInspector(); }
   };
   window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
 });
@@ -1377,7 +1476,7 @@ function renderBin(){
   list.innerHTML=P.media.map(m=>{
     const R=M.get(m.id)||{}; const th=R.thumbs?.[0];
     const col=m.kind==='video'?'var(--c-video)':m.kind==='image'?'var(--c-image)':'var(--c-audio)';
-    return `<div class="mitem${R.missing?' missing':''}" draggable="true" data-media="${m.id}" title="${esc(m.name)}${R.missing?' — 파일을 다시 가져와 주세요':''}\n더블클릭: 플레이헤드 위치에 추가">
+    return `<div class="mitem${R.missing?' missing':''}" draggable="true" data-media="${m.id}" title="${esc(m.name)}${R.missing?' — 파일을 다시 가져와 주세요':''}\n더블클릭: 메인 트랙(V0)의 플레이헤드와 가까운 지점에 끼워 넣기">
       <div class="th" style="${th?`background-image:url(${th})`:''}">${th?'':m.kind==='audio'?ICON.music:ICON.film}</div>
       <span class="kind" style="background:${col}">${({video:'영상',image:'이미지',audio:'음원'})[m.kind]}</span>
       <button class="del" data-del="${m.id}" title="삭제">${ICON.x}</button>
@@ -1386,7 +1485,7 @@ function renderBin(){
 }
 $('#binList').addEventListener('dblclick',e=>{
   const it=e.target.closest('.mitem'); if(!it) return;
-  const m=P.media.find(m=>m.id===it.dataset.media); const c=addClipFromMedia(m,S.t); if(c){ changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); }
+  const m=P.media.find(m=>m.id===it.dataset.media); const c=addClipFromMedia(m,S.t); if(c){ changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); if(isMainTrack(c.track)) seek(clipEnd(c)); }
 });
 $('#binList').addEventListener('click',async e=>{
   const id=e.target.closest('[data-del]')?.dataset.del; if(!id) return;
@@ -1436,7 +1535,7 @@ function renderInspector(){
     h+=`<div class="sect"><h5>오디오</h5><div class="row"><label>볼륨</label><input type="range" id="volR" min="0" max="200" step="1" value="${c.vol}"><input class="num" type="number" id="volN" min="0" max="200" value="${c.vol}"></div></div>`;
   }
   h+=`<div class="sect"><h5>타이밍</h5>
-    <div class="row"><label>시작</label><input class="num" type="number" id="tStart" step="0.01" min="0" value="${c.start.toFixed(2)}" style="width:80px"><label style="width:auto">길이</label><input class="num" type="number" id="tDur" step="0.01" min="0.05" value="${c.dur.toFixed(2)}" style="width:80px"></div>
+    <div class="row"><label>시작</label><input class="num" type="number" id="tStart" step="0.01" min="0" value="${c.start.toFixed(2)}" style="width:80px"${isMainTrack(c.track)?' disabled title="메인 트랙 클립은 순서대로 자동 배치돼요"':''}><label style="width:auto">길이</label><input class="num" type="number" id="tDur" step="0.01" min="0.05" value="${c.dur.toFixed(2)}" style="width:80px"></div>
     <div class="row"><button class="btn sm" id="iSplit">플레이헤드에서 자르기</button><button class="btn sm" id="iDup">복제</button><div class="sp"></div><button class="btn sm danger" id="iDel">삭제</button></div></div>`;
   box.innerHTML=h;
   bindClipPanel(c);
@@ -1464,7 +1563,7 @@ function bindClipPanel(c){
   ['#tinT','#tinD','#toutT','#toutD'].forEach(s=>$(s).onchange=tr);
   if($('#volR')){ const sv=v=>{ c.vol=clamp(+v,0,200); $('#volR').value=c.vol; $('#volN').value=c.vol; changed(); S.dirtyTL=true; renderTimeline(); }; $('#volR').oninput=e=>sv(e.target.value); $('#volN').onchange=e=>sv(e.target.value); }
   $('#tStart').onchange=e=>{ c.start=Math.max(0,+e.target.value); resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); };
-  $('#tDur').onchange=e=>{ c.dur=clamp(+e.target.value,1/P.fps,maxDurFor(c)); resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); };
+  $('#tDur').onchange=e=>{ const sn=mainSnap(); c.dur=clamp(+e.target.value,1/P.fps,maxDurFor(c)); if(isMainTrack(c.track)) fixCollisions(mainApply(sn)); resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); };
   $('#iSplit').onclick=splitAtPlayhead; $('#iDup').onclick=duplicateSel; $('#iDel').onclick=()=>deleteSel(false);
   if(c.type==='text') bindTextPanel(c);
 }
@@ -1763,6 +1862,7 @@ window.addEventListener('beforeunload',()=>{ try{ localStorage.setItem(LS,JSON.s
     if(raw){ const d=JSON.parse(raw); if(d&&d.v===1) P=Object.assign(newProject(),d); }
     P.fonts=(P.fonts||[]).filter(f=>f.families);
   }catch(e){}
+  ensureMain();
   histBase=JSON.stringify(P);
   fullRefresh();
   restoreFonts();
