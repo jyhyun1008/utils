@@ -202,6 +202,9 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
 .playhead{position:absolute;top:0;bottom:0;width:0;z-index:18;pointer-events:none}
 .playhead::before{content:"";position:absolute;top:0;bottom:0;left:-1px;width:2px;background:var(--playhead)}
 .playhead::after{content:"";position:absolute;top:0;left:-6px;border:6px solid transparent;border-top:8px solid var(--playhead)}
+.marquee{position:absolute;z-index:19;border:1px solid var(--accent);background:var(--accent-soft);pointer-events:none;display:none;border-radius:3px}
+.clip.sel2{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);z-index:4}
+#overlay .bb2{fill:none;stroke:var(--accent);stroke-width:1;stroke-dasharray:5 3}
 .snapline{position:absolute;top:0;bottom:0;width:1px;background:#ffcc00;z-index:17;pointer-events:none;display:none}
 .add-track{display:flex;gap:6px;padding:6px 8px;position:sticky;left:0;width:max-content}
 
@@ -276,7 +279,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
       <div class="sep"></div>
       <button class="btn sm" id="splitBtn" title="플레이헤드에서 자르기 (⌘B)"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M8 7l-4 5 4 5M16 7l4 5-4 5"/></svg>자르기</button>
       <button class="btn sm" id="delBtn" title="삭제 (Delete) · 틈 메우며 삭제 (⇧Delete)"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>삭제</button>
-      <button class="btn sm" id="dupBtn" title="복제 (⌘D)"><svg class="i" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>복제</button>
+      <button class="btn sm" id="dupBtn" title="복제 (⌘D) · ⌥+드래그로 끌어서 복제 · ⌘C/⌘X/⌘V 복사·잘라내기·붙여넣기"><svg class="i" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>복제</button>
       <div class="sep"></div>
       <button class="btn sm" id="addTextBtn" title="자막 추가 (T)"><svg class="i" viewBox="0 0 24 24"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg>자막</button>
       <button class="btn sm" id="bulkBtn" title="여러 줄을 한 번에 자막으로"><svg class="i" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M5 6v.01M5 12v.01M5 18v.01"/></svg>자막 일괄 입력</button>
@@ -297,6 +300,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
         </div>
         <div class="playhead" id="playhead"></div>
         <div class="snapline" id="snapline"></div>
+        <div class="marquee" id="marquee"></div>
       </div>
     </div>
   </section>
@@ -480,12 +484,16 @@ function newProject(){
     clips:[], media:[], speakers:deepClone(DEFAULT_SPEAKERS), lastPreset:'basic', fonts:[] };
 }
 let P=newProject();
-const S={ t:0, playing:false, sel:null, tool:'sel', snap:true, pps:60, exporting:false, dirtyTL:true };
+const S={ t:0, playing:false, sel:null, multi:new Set(), tool:'sel', snap:true, pps:60, exporting:false, dirtyTL:true };
 const M=new Map(); // mediaId -> runtime {url, kind, el(img), dur, w, h, thumbs[], peaks, ready}
 
 const trackById=id=>P.tracks.find(t=>t.id===id);
 const clipById=id=>P.clips.find(c=>c.id===id);
 const selClip=()=>S.sel?clipById(S.sel):null;
+/* selection: S.sel = primary clip (inspector / handles), S.multi = everything selected (always contains S.sel) */
+function selIds(){ if(!S.sel){ S.multi.clear(); return S.multi; } if(!S.multi.has(S.sel)) S.multi=new Set([S.sel]); return S.multi; }
+function selClips(){ return [...selIds()].map(clipById).filter(Boolean); }
+function pruneSel(){ for(const id of [...S.multi]) if(!clipById(id)) S.multi.delete(id); if(S.sel&&!clipById(S.sel)) S.sel=[...S.multi][0]||null; }
 const clipEnd=c=>c.start+c.dur;
 const projDur=()=>P.clips.reduce((m,c)=>Math.max(m,clipEnd(c)),0);
 const speakerOf=c=>c.type==='text'&&c.preset==='speaker'?P.speakers.find(s=>s.id===c.speaker)||P.speakers[0]:null;
@@ -501,10 +509,12 @@ function changed(opts={}){
   groupTimer=setTimeout(closeGroup, opts.instant?0:450);
   scheduleSave(); S.dirtyTL=true; requestRender(); updateUndoBtns();
 }
+// discrete edits (delete, paste, split…) are always their own undo step
+function commit(){ if(groupTimer) closeGroup(); changed(); closeGroup(); updateUndoBtns(); }
 function closeGroup(){ clearTimeout(groupTimer); groupTimer=null; histBase=JSON.stringify(P); }
 function undo(){ if(groupTimer) closeGroup(); if(!undoStack.length) return; redoStack.push(JSON.stringify(P)); P=JSON.parse(undoStack.pop()); afterHistory(); }
 function redo(){ if(groupTimer) closeGroup(); if(!redoStack.length) return; undoStack.push(JSON.stringify(P)); P=JSON.parse(redoStack.pop()); afterHistory(); }
-function afterHistory(){ histBase=JSON.stringify(P); if(S.sel&&!clipById(S.sel)) S.sel=null; scheduleSave(); fullRefresh(); }
+function afterHistory(){ histBase=JSON.stringify(P); pruneSel(); scheduleSave(); fullRefresh(); }
 function updateUndoBtns(){ $('#undoBtn').disabled=!undoStack.length&&!groupTimer; $('#redoBtn').disabled=!redoStack.length; }
 $('#undoBtn').onclick=undo; $('#redoBtn').onclick=redo;
 
@@ -594,8 +604,8 @@ $('#fileInput').onchange=e=>{ importFiles([...e.target.files]); e.target.value='
 
 /* ============================ clips ============================ */
 function baseProps(){ return {x:0,y:0,scale:100,rot:0,opacity:100}; }
-function findFreeTrack(kind,start,dur,prefer){
-  const list=kind==='v'?visTracks():audTracks();
+function findFreeTrack(kind,start,dur,prefer,topDown){
+  let list=kind==='v'?visTracks():audTracks(); if(topDown) list=[...list].reverse();
   const free=t=>!P.clips.some(c=>c.track===t.id && c.start<start+dur-1e-3 && clipEnd(c)>start+1e-3);
   if(prefer){ const t=trackById(prefer); if(t&&t.kind===kind&&free(t)) return t.id; }
   for(const t of list) if(free(t)) return t.id;
@@ -616,7 +626,7 @@ function makeTextClip(presetKey,t,text,opts={}){
     p:Object.assign(baseProps(),{x:(pr.p.x||0)*P.w, y:(pr.p.y||0)*P.h, rot:pr.p.rot||0, opacity:pr.p.opacity??100}),
     kf:{}, vol:100, tin:{type:presetKey==='inner'?'fade':'none',dur:.3}, tout:{type:presetKey==='inner'?'fade':'none',dur:.3},
     text:text??pr.text, sub:pr.sub||'', st:deepClone(pr.st), speaker:opts.speaker||P.speakers[0]?.id };
-  c.track=findFreeTrack('v',c.start,c.dur,opts.track||topTextTrack());
+  c.track=findFreeTrack('v',c.start,c.dur,opts.track||topTextTrack(),true);
   return c;
 }
 function topTextTrack(){ const v=visTracks(); return v[v.length-1]?.id; }
@@ -643,22 +653,43 @@ function splitClip(c,t){
 }
 function splitAtPlayhead(){
   const t=S.t; let n=0;
-  const sc=selClip();
-  const targets=sc&&t>sc.start&&t<clipEnd(sc)?[sc]:P.clips.filter(c=>t>c.start&&t<clipEnd(c));
+  const hit=c=>t>c.start&&t<clipEnd(c);
+  const sel=selClips().filter(hit);
+  const targets=sel.length?sel:P.clips.filter(hit);
   for(const c of targets){ if(splitClip(c,t)) n++; }
-  if(n){ changed(); renderTimeline(); renderInspector(); }
+  if(n){ commit(); S.dirtyTL=true; renderTimeline(); renderInspector(); }
 }
 function deleteSel(ripple){
-  const c=selClip(); if(!c) return;
-  P.clips=P.clips.filter(x=>x!==c);
-  if(ripple){ for(const x of P.clips) if(x.track===c.track && x.start>=clipEnd(c)-1e-3) x.start-=c.dur; }
-  S.sel=null; changed(); renderTimeline(); renderInspector();
+  const list=selClips(); if(!list.length) return;
+  P.clips=P.clips.filter(x=>!list.includes(x));
+  if(ripple){ // close gaps per track, later clips first so earlier shifts don't double count
+    for(const c of [...list].sort((a,b)=>b.start-a.start))
+      for(const x of P.clips) if(x.track===c.track && x.start>=clipEnd(c)-1e-3) x.start-=c.dur;
+  }
+  setSel([]); commit(); S.dirtyTL=true; renderTimeline(); renderInspector();
+}
+// place clones of `list` so the group's earliest clip starts at t; keeps relative timing and tracks when free
+function placeGroup(list,t){
+  const g0=Math.min(...list.map(c=>c.start)); const out=[];
+  for(const c of [...list].sort((a,b)=>a.start-b.start)){
+    const d=deepClone(c); d.id=uid(); d.start=t+(c.start-g0);
+    const kind=trackById(c.track)?.kind||(c.type==='audio'?'a':'v');
+    d.track=findFreeTrack(kind,d.start,d.dur,trackById(c.track)?c.track:null);
+    P.clips.push(d); out.push(d);
+  }
+  return out;
 }
 function duplicateSel(){
-  const c=selClip(); if(!c) return;
-  const d=deepClone(c); d.id=uid(); d.start=clipEnd(c);
-  d.track=findFreeTrack(trackById(c.track).kind,d.start,d.dur,c.track);
-  P.clips.push(d); S.sel=d.id; changed(); renderTimeline(); renderInspector();
+  const list=selClips(); if(!list.length) return;
+  const out=placeGroup(list,Math.max(...list.map(clipEnd)));
+  setSel(out.map(c=>c.id)); commit(); S.dirtyTL=true; renderTimeline(); renderInspector();
+}
+let clipboard=null;
+function copySel(){ const list=selClips(); if(!list.length) return; clipboard=deepClone(list); toast(`클립 ${list.length}개 복사`); }
+function pasteClips(){
+  if(!clipboard?.length) return;
+  const out=placeGroup(clipboard,S.t);
+  setSel(out.map(c=>c.id)); commit(); S.dirtyTL=true; renderTimeline(); renderInspector();
 }
 /* overwrite edit: whatever `c` now covers on its track gets trimmed / split / removed */
 function resolveOverlap(c){
@@ -1022,6 +1053,10 @@ function drawOverlay(){
   const k=stageK(); ov.setAttribute('viewBox',`0 0 ${$('#stage').clientWidth} ${$('#stage').clientHeight}`);
   const c=selClip(); let h='';
   if(guides){ if(guides.x) h+=`<line class="guide" x1="${P.w/2*k}" y1="0" x2="${P.w/2*k}" y2="${P.h*k}"/>`; if(guides.y) h+=`<line class="guide" x1="0" y1="${P.h/2*k}" x2="${P.w*k}" y2="${P.h/2*k}"/>`; }
+  if(!S.playing) for(const x of selClips()){
+    if(x===c||!bboxes.has(x.id)) continue;
+    h+=`<polygon class="bb2" points="${bbCorners(bboxes.get(x.id)).map(([px,py])=>px*k+','+py*k).join(' ')}"/>`;
+  }
   if(c&&c.type!=='audio'&&!S.playing){
     const b=bboxes.get(c.id);
     if(b){
@@ -1054,9 +1089,15 @@ $('#stage').addEventListener('pointerdown',e=>{
   if(S.playing) pause();
   const [px,py]=stagePoint(e), handle=e.target.dataset?.h;
   let c=selClip();
-  if(!handle){ c=hitTest(px,py); select(c?c.id:null); if(!c) return; }
+  if(!handle){
+    c=hitTest(px,py);
+    if(e.shiftKey||e.metaKey||e.ctrlKey){ if(c) toggleSel(c.id); return; }
+    if(!c){ select(null); return; }
+    if(!selIds().has(c.id)) select(c.id); else if(S.sel!==c.id){ S.sel=c.id; S.dirtyTL=true; renderTimeline(); renderInspector(); }
+  }
   const b=bboxes.get(c.id); if(!b) return;
   const lt=localT(c), sx=propAt(c,'x',lt), sy=propAt(c,'y',lt), s0=propAt(c,'scale',lt), r0=propAt(c,'rot',lt);
+  const others=handle?[]:selClips().filter(x=>x!==c&&x.type!=='audio').map(x=>{ const l=localT(x); return {x, ox:propAt(x,'x',l), oy:propAt(x,'y',l)}; });
   const d0=Math.hypot(px-b.cx,py-b.cy)||1, a0=Math.atan2(py-b.cy,px-b.cx);
   const mode=handle||'move';
   e.preventDefault(); $('#stage').setPointerCapture(e.pointerId);
@@ -1068,6 +1109,7 @@ $('#stage').addEventListener('pointerdown',e=>{
       if(!ev.altKey){ guides={}; if(Math.abs(nx)<th){nx=0;guides.x=1;} if(Math.abs(ny)<th){ny=0;guides.y=1;} }
       if(ev.shiftKey){ if(Math.abs(qx-px)>Math.abs(qy-py)) ny=sy; else nx=sx; }
       setProp(c,'x',Math.round(nx)); setProp(c,'y',Math.round(ny));
+      for(const o of others){ setProp(o.x,'x',Math.round(o.ox+nx-sx)); setProp(o.x,'y',Math.round(o.oy+ny-sy)); }
     } else if(mode==='sc'){
       const d=Math.hypot(qx-b.cx,qy-b.cy); setProp(c,'scale',Math.max(1,Math.round(s0*d/d0*10)/10));
     } else if(mode==='rot'){
@@ -1147,7 +1189,7 @@ function clipHTML(c){
   if(c.tout.type!=='none') inner+=`<div class="tr out" style="width:${Math.min(w/2,c.tout.dur*S.pps)}px"></div>`;
   const kts=new Set(); for(const k in c.kf) for(const f of c.kf[k]) kts.add(f.t.toFixed(3));
   for(const kt of kts) inner+=`<div class="kfd" style="left:${+kt*S.pps}px"></div>`;
-  return `<div class="clip ${c.type}${c.id===S.sel?' sel':''}${S.tool==='blade'?' blade':''}${R?.missing?' missing':''}" data-clip="${c.id}" style="left:${x}px;width:${w}px">
+  return `<div class="clip ${c.type}${c.id===S.sel?' sel':selIds().has(c.id)?' sel2':''}${S.tool==='blade'?' blade':''}${R?.missing?' missing':''}" data-clip="${c.id}" style="left:${x}px;width:${w}px">
     ${inner}<div class="lbl">${esc(label)}</div><div class="eh l" data-edge="l"></div><div class="eh r" data-edge="r"></div></div>`;
 }
 function drawWave(cvw){
@@ -1197,17 +1239,26 @@ $('#tracks').addEventListener('pointerdown',e=>{
   const lane=e.target.closest('.lane'); if(!lane) return;
   const clipEl=e.target.closest('.clip');
   if(S.playing) pause();
-  if(!clipEl){ select(null); seek(Math.max(0,timeAtClient(e.clientX))); return; }
+  if(!clipEl){ marqueeStart(e); return; }
   const c=clipById(clipEl.dataset.clip);
   if(S.tool==='blade'){ let t=timeAtClient(e.clientX); if(S.snap) t=snapT(t,[S.t],8/S.pps).t; if(splitClip(c,t)){ changed(); renderTimeline(); } return; }
-  select(c.id);
+  if(e.shiftKey||e.metaKey||e.ctrlKey){ toggleSel(c.id); return; }
   const edge=e.target.dataset.edge, t0=timeAtClient(e.clientX);
+  // grabbing an already-selected clip's body keeps the group; otherwise select just this one
+  if(!(selIds().has(c.id)&&!edge)) select(c.id); else if(S.sel!==c.id){ S.sel=c.id; S.dirtyTL=true; renderTimeline(); renderInspector(); }
+  const group=edge?[c]:selClips();
+  const og=group.map(x=>({c:x,start:x.start,track:x.track}));
   const o={start:c.start,dur:c.dur,in:c.in,track:c.track,kf:deepClone(c.kf)};
-  const pts=snapPoints(c.id), th=8/S.pps, maxD=maxDurFor(c);
-  let moved=false;
+  const gIds=new Set(group.map(x=>x.id));
+  const pts=[0,S.t]; for(const x of P.clips) if(!gIds.has(x.id)) pts.push(x.start,clipEnd(x));
+  const th=8/S.pps, maxD=maxDurFor(c);
+  const gMin=Math.min(...og.map(g=>g.start)), gEnd=Math.max(...group.map(clipEnd));
+  let moved=false; const altDup=e.altKey&&!edge;
   e.preventDefault();
   const mv=ev=>{
-    const dt=timeAtClient(ev.clientX)-t0; if(!moved&&Math.abs(dt*S.pps)<3) return; moved=true;
+    const dt=timeAtClient(ev.clientX)-t0; if(!moved&&Math.abs(dt*S.pps)<3) return;
+    if(!moved&&altDup){ for(const g of og){ const d=deepClone(g.c); d.id=uid(); P.clips.push(d); } $('#tlScroll').style.cursor='copy'; }
+    moved=true;
     let hit=null;
     if(edge==='l'){
       let ns=o.start+dt; const s=snapT(ns,pts,th); ns=s.t; hit=s.hit;
@@ -1219,23 +1270,64 @@ $('#tracks').addEventListener('pointerdown',e=>{
       let ne=o.start+o.dur+dt; const s=snapT(ne,pts,th); ne=s.t; hit=s.hit;
       c.dur=clamp(ne-o.start,1/P.fps,maxD);
     } else {
-      let ns=Math.max(0,o.start+dt);
-      const s1=snapT(ns,pts,th), s2=snapT(ns+o.dur,pts,th);
-      if(s1.hit!=null&&(s2.hit==null||Math.abs(s1.t-ns)<=Math.abs(s2.t-ns-o.dur))){ ns=s1.t; hit=s1.hit; }
-      else if(s2.hit!=null){ ns=s2.t-o.dur; hit=s2.hit; }
-      c.start=Math.max(0,ns);
-      // vertical: change track (same kind only)
+      // snap the group's leading or trailing edge, then shift every member by the same amount
+      let d=Math.max(-gMin,dt);
+      const s1=snapT(gMin+d,pts,th), s2=snapT(gEnd+d,pts,th);
+      if(s1.hit!=null&&(s2.hit==null||Math.abs(s1.t-gMin-d)<=Math.abs(s2.t-gEnd-d))){ d=s1.t-gMin; hit=s1.hit; }
+      else if(s2.hit!=null){ d=s2.t-gEnd; hit=s2.hit; }
+      d=Math.max(-gMin,d);
+      for(const g of og) g.c.start=g.start+d;
+      // vertical: shift tracks by the same number of rows (within the same kind), only if everyone fits
       const under=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.track');
-      if(under){ const tr=trackById(under.dataset.track); if(tr&&tr.kind===trackById(o.track).kind) c.track=tr.id; }
+      const utr=under&&trackById(under.dataset.track);
+      if(utr&&utr.kind===trackById(o.track).kind){
+        const list=utr.kind==='v'?visTracks():audTracks(), shift=list.indexOf(utr)-list.indexOf(trackById(o.track));
+        const dest=og.map(g=>{ const tr=trackById(g.track); const l=tr.kind==='v'?visTracks():audTracks(); return l[l.indexOf(tr)+shift]; });
+        if(dest.every(Boolean)) og.forEach((g,i)=>g.c.track=dest[i].id);
+      }
     }
     showSnap(hit); S.dirtyTL=true; renderTimeline(); requestRender();
   };
   const up=()=>{
     window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); showSnap(null);
-    if(moved){ resolveOverlap(c); changed(); closeGroup(); updateUndoBtns(); S.dirtyTL=true; renderTimeline(); renderInspector(); }
+    $('#tlScroll').style.cursor='';
+    if(!moved&&og.length>1) select(c.id); // plain click inside a group narrows to that clip
+    if(moved){ for(const g of og) resolveOverlap(g.c); changed(); closeGroup(); updateUndoBtns(); S.dirtyTL=true; renderTimeline(); renderInspector(); }
   };
   window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
 });
+// rubber-band selection on empty timeline space (a plain click still deselects + seeks)
+function marqueeStart(e){
+  const sc=$('#tlScroll'), inner=$('#tlInner'), mq=$('#marquee');
+  const add=e.shiftKey||e.metaKey||e.ctrlKey, base=add?[...selIds()]:[];
+  const ir=()=>inner.getBoundingClientRect();
+  const x0=e.clientX-ir().left, y0=e.clientY-ir().top;
+  let active=false;
+  e.preventDefault();
+  const mv=ev=>{
+    const x1=ev.clientX-ir().left, y1=ev.clientY-ir().top;
+    if(!active&&Math.hypot(x1-x0,y1-y0)<4) return; active=true;
+    const L=Math.max(hw(),Math.min(x0,x1)), R=Math.max(x0,x1), T=Math.min(y0,y1), B=Math.max(y0,y1);
+    Object.assign(mq.style,{display:'block',left:L+'px',top:T+'px',width:Math.max(0,R-L)+'px',height:(B-T)+'px'});
+    const ta=(L-hw())/S.pps, tb=(R-hw())/S.pps, hits=[];
+    for(const row of $$('#tracks .track')){
+      const rr=row.getBoundingClientRect(), top=rr.top-ir().top, bot=top+rr.height;
+      if(bot<T||top>B) continue;
+      for(const c of P.clips) if(c.track===row.dataset.track&&c.start<tb&&clipEnd(c)>ta) hits.push(c.id);
+    }
+    const ids=[...new Set([...base,...hits])];
+    S.multi=new Set(ids); S.sel=ids.includes(S.sel)?S.sel:ids[ids.length-1]||null; S.dirtyTL=true; renderTimeline();
+    // auto-scroll near edges
+    const sr=sc.getBoundingClientRect();
+    if(ev.clientX>sr.right-30) sc.scrollLeft+=12; else if(ev.clientX<sr.left+hw()+20) sc.scrollLeft-=12;
+  };
+  const up=ev=>{
+    window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); mq.style.display='none';
+    if(!active){ if(!add) select(null); seek(Math.max(0,timeAtClient(ev.clientX))); return; }
+    renderInspector(); requestRender();
+  };
+  window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up);
+}
 $('#tracks').addEventListener('dblclick',e=>{ const ce=e.target.closest('.clip'); if(ce&&clipById(ce.dataset.clip)?.type==='text') $('#txtMain')?.focus(); });
 // timeline splitter
 $('#split').addEventListener('pointerdown',e=>{
@@ -1303,12 +1395,21 @@ $('#binList').addEventListener('click',async e=>{
   P.clips=P.clips.filter(c=>c.media!==id); P.media=P.media.filter(m=>m.id!==id);
   const pool=pools.get(id); if(pool){ for(const e2 of pool){ e2.el.pause(); e2.el.removeAttribute('src'); } pools.delete(id); for(const [k,v] of assigned) if(pool.includes(v)) assigned.delete(k); }
   const R=M.get(id); if(R?.url) URL.revokeObjectURL(R.url); M.delete(id); idbDel(id);
-  if(S.sel&&!clipById(S.sel)) S.sel=null;
+  pruneSel();
   changed(); renderBin(); S.dirtyTL=true; renderTimeline(); renderInspector();
 });
 
 /* ============================ selection & inspector ============================ */
-function select(id){ if(S.sel===id) return; S.sel=id; S.dirtyTL=true; renderTimeline(); renderInspector(); requestRender(); }
+function select(id){ if(S.sel===id&&selIds().size<=1) return; setSel(id?[id]:[]); }
+function setSel(ids,primary){
+  S.multi=new Set(ids); S.sel=primary&&S.multi.has(primary)?primary:(ids.length?ids[ids.length-1]:null);
+  S.dirtyTL=true; renderTimeline(); renderInspector(); requestRender();
+}
+function toggleSel(id){
+  const ids=[...selIds()];
+  if(ids.includes(id)){ const rest=ids.filter(x=>x!==id); setSel(rest, S.sel===id?rest[rest.length-1]:S.sel); }
+  else setSel([...ids,id],id);
+}
 
 function numRow(label,key,min,max,step,unit){
   return `<div class="row" data-prop="${key}"><label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input class="num" type="number" step="${step}"><button class="kf" data-kf="${key}" title="키프레임 추가/삭제">${ICON.dia}</button></div>`;
@@ -1316,6 +1417,7 @@ function numRow(label,key,min,max,step,unit){
 function transOpts(sel){ return Object.entries(TRANS).map(([k,v])=>`<option value="${k}"${k===sel?' selected':''}>${v}</option>`).join(''); }
 function renderInspector(){
   const c=selClip(), box=$('#insp');
+  if(selIds().size>1){ $('#inspTitle').textContent=`${selIds().size}개 선택됨`; box.innerHTML=multiPanel(); bindMultiPanel(); return; }
   if(!c){ $('#inspTitle').textContent='프로젝트'; box.innerHTML=projectPanel(); bindProjectPanel(); return; }
   $('#inspTitle').textContent=({video:'영상 클립',image:'이미지 클립',audio:'오디오 클립',text:'자막'})[c.type];
   let h='';
@@ -1365,6 +1467,67 @@ function bindClipPanel(c){
   $('#tDur').onchange=e=>{ c.dur=clamp(+e.target.value,1/P.fps,maxDurFor(c)); resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); };
   $('#iSplit').onclick=splitAtPlayhead; $('#iDup').onclick=duplicateSel; $('#iDel').onclick=()=>deleteSel(false);
   if(c.type==='text') bindTextPanel(c);
+}
+
+/* --- multi-selection panel: edits apply to every selected clip --- */
+function same(list,f){ const v=list.map(f); return v.every(x=>x===v[0])?v[0]:null; }
+function multiPanel(){
+  const list=selClips(), vis=list.filter(c=>c.type!=='audio'), av=list.filter(c=>c.type==='video'||c.type==='audio'), tx=list.filter(c=>c.type==='text');
+  const opt=(o,cur)=>`${cur==null?'<option value="" selected>— 여러 값 —</option>':''}${o}`;
+  const tinT=same(list,c=>c.tin.type), toutT=same(list,c=>c.tout.type), tinD=same(list,c=>c.tin.dur), toutD=same(list,c=>c.tout.dur);
+  const counts={}; list.forEach(c=>counts[c.type]=(counts[c.type]||0)+1);
+  let h=`<div class="sect"><div class="hint">${Object.entries(counts).map(([k,n])=>({video:'영상',image:'이미지',audio:'오디오',text:'자막'})[k]+' '+n).join(' · ')} — 아래에서 바꾸는 값은 선택한 클립 전체에 적용돼요.<br><kbd>⇧</kbd>/<kbd>⌘</kbd>+클릭으로 추가·제외, 빈 곳을 드래그해서 범위 선택.</div></div>`;
+  if(tx.length){
+    const pk=same(tx,c=>c.preset), fnt=same(tx,c=>c.st.font), sz=same(tx,c=>c.st.size);
+    h+=`<div class="sect"><h5>자막 ${tx.length}개</h5>
+      <div class="row"><label>프리셋</label><select class="grow" id="mPreset">${opt(Object.entries(PRESETS).map(([k,p])=>`<option value="${k}"${k===pk?' selected':''}>${p.n}</option>`).join(''),pk)}</select></div>
+      <div class="row"><label>폰트</label><select class="grow" id="mFont">${opt(fontList().map(f=>`<option value="${esc(f.f)}"${f.f===fnt?' selected':''}>${esc(f.n)}</option>`).join(''),fnt)}</select></div>
+      <div class="row"><label>크기</label><input class="num" type="number" id="mSize" min="6" max="400" value="${sz??''}" placeholder="여러 값" style="width:80px"><button class="btn sm" id="mSizeDn" title="10% 작게">−10%</button><button class="btn sm" id="mSizeUp" title="10% 크게">+10%</button></div>
+      ${tx.every(c=>c.preset==='speaker')?`<div class="row"><label>화자</label><div class="spk" id="mSpk">${P.speakers.map(s=>`<button data-spk="${s.id}" class="${same(tx,c=>c.speaker)===s.id?'on':''}"><i style="background:${s.color}"></i>${esc(s.name)}</button>`).join('')}</div></div>`:''}
+      <div class="row"><label>등장 효과</label><select class="grow" id="mAnim">${opt(Object.entries(ANIMS).map(([k,v])=>`<option value="${k}"${k===same(tx,c=>c.st.anim)?' selected':''}>${v}</option>`).join(''),same(tx,c=>c.st.anim))}</select></div>
+    </div>`;
+  }
+  if(vis.length){
+    const op=same(vis,c=>Math.round(propAt(c,'opacity',localT(c)))), scl=same(vis,c=>Math.round(propAt(c,'scale',localT(c))));
+    h+=`<div class="sect"><h5>변형</h5>
+      <div class="row"><label>크기 %</label><input type="range" id="mScaleR" min="1" max="400" value="${scl??100}"><input class="num" type="number" id="mScale" value="${scl??''}" placeholder="여러 값"></div>
+      <div class="row"><label>불투명도</label><input type="range" id="mOpR" min="0" max="100" value="${op??100}"><input class="num" type="number" id="mOp" value="${op??''}" placeholder="여러 값"></div>
+      ${vis.some(c=>c.type!=='text')?`<div class="row"><label>맞춤</label><div class="seg" id="mFit">${[['contain','화면에 맞춤'],['cover','꽉 채우기'],['none','원본 크기']].map(([k,v])=>`<button data-v="${k}" class="${same(vis.filter(c=>c.type!=='text'),c=>c.fit)===k?'on':''}">${v}</button>`).join('')}</div></div>`:''}
+      <div class="hint">화면에서 끌면 선택한 클립이 같이 움직여요.</div></div>`;
+  }
+  h+=`<div class="sect"><h5>화면 전환</h5>
+    <div class="row"><label>들어올 때</label><select class="grow" id="mTinT">${opt(transOpts(tinT),tinT)}</select><input class="num" type="number" id="mTinD" min="0.05" step="0.05" value="${tinD??''}" placeholder="—"></div>
+    <div class="row"><label>나갈 때</label><select class="grow" id="mToutT">${opt(transOpts(toutT),toutT)}</select><input class="num" type="number" id="mToutD" min="0.05" step="0.05" value="${toutD??''}" placeholder="—"></div></div>`;
+  if(av.length){ const v=same(av,c=>c.vol); h+=`<div class="sect"><h5>오디오</h5><div class="row"><label>볼륨</label><input type="range" id="mVolR" min="0" max="200" value="${v??100}"><input class="num" type="number" id="mVol" value="${v??''}" placeholder="여러 값"></div></div>`; }
+  h+=`<div class="sect"><div class="row"><button class="btn sm" id="mSplit">플레이헤드에서 자르기</button><button class="btn sm" id="mDup">복제</button><div class="sp"></div><button class="btn sm danger" id="mDel">삭제</button></div></div>`;
+  return h;
+}
+function bindMultiPanel(){
+  const list=selClips(), vis=list.filter(c=>c.type!=='audio'), tx=list.filter(c=>c.type==='text'), av=list.filter(c=>c.type==='video'||c.type==='audio');
+  const done=(re)=>{ changed(); S.dirtyTL=true; renderTimeline(); if(re) renderInspector(); };
+  const on=(id,ev,fn)=>{ const el=$(id); if(el) el.addEventListener(ev,()=>fn(el)); };
+  on('#mPreset','change',el=>{ if(!el.value) return; const pr=PRESETS[el.value];
+    for(const c of tx){ const wasDefault=c.text===PRESETS[c.preset].text; c.preset=el.value; c.st=deepClone(pr.st); if(wasDefault) c.text=pr.text; if(el.value==='translate'&&!c.sub) c.sub=pr.sub;
+      c.kf={}; c.p=Object.assign(baseProps(),{x:(pr.p.x||0)*P.w,y:(pr.p.y||0)*P.h,rot:pr.p.rot||0,opacity:pr.p.opacity??100}); }
+    P.lastPreset=el.value; done(true); ensureTextFonts(); });
+  on('#mFont','change',el=>{ if(!el.value) return; tx.forEach(c=>c.st.font=el.value); done(); ensureTextFonts(); });
+  on('#mSize','change',el=>{ const v=+el.value; if(!v) return; tx.forEach(c=>c.st.size=clamp(v,6,400)); done(); });
+  on('#mSizeUp','click',()=>{ tx.forEach(c=>c.st.size=clamp(Math.round(c.st.size*1.1),6,400)); done(true); });
+  on('#mSizeDn','click',()=>{ tx.forEach(c=>c.st.size=clamp(Math.round(c.st.size/1.1),6,400)); done(true); });
+  on('#mAnim','change',el=>{ if(!el.value) return; tx.forEach(c=>c.st.anim=el.value); done(); });
+  $('#mSpk')?.addEventListener('click',e=>{ const b=e.target.closest('[data-spk]'); if(!b) return; tx.forEach(c=>c.speaker=b.dataset.spk); done(true); });
+  const pair=(r,n,key,lo,hi)=>{ const set=v=>{ v=clamp(+v,lo,hi); if(isNaN(v)) return; vis.forEach(c=>setProp(c,key,v)); $(r).value=v; $(n).value=v; done(); };
+    on(r,'input',el=>set(el.value)); on(n,'change',el=>el.value!==''&&set(el.value)); };
+  pair('#mScaleR','#mScale','scale',1,400); pair('#mOpR','#mOp','opacity',0,100);
+  $('#mFit')?.addEventListener('click',e=>{ const v=e.target.dataset.v; if(!v) return; vis.forEach(c=>{ if(c.type!=='text') c.fit=v; }); done(true); });
+  const tr=()=>{ for(const c of list){
+      if($('#mTinT').value) c.tin.type=$('#mTinT').value; if($('#mTinD').value) c.tin.dur=Math.max(.05,+$('#mTinD').value);
+      if($('#mToutT').value) c.tout.type=$('#mToutT').value; if($('#mToutD').value) c.tout.dur=Math.max(.05,+$('#mToutD').value); }
+    done(); };
+  ['#mTinT','#mTinD','#mToutT','#mToutD'].forEach(id=>on(id,'change',tr));
+  if(av.length){ const sv=v=>{ v=clamp(+v,0,200); av.forEach(c=>c.vol=v); $('#mVolR').value=v; $('#mVol').value=v; done(); };
+    on('#mVolR','input',el=>sv(el.value)); on('#mVol','change',el=>el.value!==''&&sv(el.value)); }
+  on('#mSplit','click',splitAtPlayhead); on('#mDup','click',duplicateSel); on('#mDel','click',()=>deleteSel(false));
 }
 
 /* --- text panel --- */
@@ -1461,7 +1624,10 @@ function projectPanel(){
     <span><kbd>A</kbd> / <kbd>B</kbd></span><span>선택 도구 / 블레이드 도구</span>
     <span><kbd>T</kbd></span><span>자막 추가 (마지막 프리셋)</span>
     <span><kbd>Del</kbd></span><span>삭제 · <kbd>⇧</kbd>Del 틈 메우며 삭제</span>
-    <span><kbd>⌘</kbd><kbd>D</kbd></span><span>복제</span>
+    <span><kbd>⌘</kbd><kbd>D</kbd></span><span>복제 · <kbd>⌘</kbd><kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd> 복사·잘라내기·붙여넣기</span>
+    <span><kbd>⌥</kbd>+드래그</span><span>끌어서 복제 (타임라인)</span>
+    <span><kbd>⇧</kbd>/<kbd>⌘</kbd>+클릭</span><span>여러 개 선택 · 빈 곳 드래그로 범위 선택</span>
+    <span><kbd>⌘</kbd><kbd>A</kbd></span><span>전체 선택</span>
     <span><kbd>←</kbd> <kbd>→</kbd></span><span>1프레임 이동 (<kbd>⇧</kbd> 1초)</span>
     <span><kbd>↑</kbd> <kbd>↓</kbd></span><span>이전 / 다음 편집점</span>
     <span><kbd>N</kbd></span><span>스냅 켜기/끄기</span>
@@ -1483,7 +1649,7 @@ $('#bulkBtn').onclick=()=>{ $('#bulkPreset').innerHTML=Object.entries(PRESETS).m
 $('#bulkGo').onclick=()=>{
   const lines=$('#bulkText').value.split('\n').map(s=>s.trim()).filter(Boolean); if(!lines.length) return;
   const pk=$('#bulkPreset').value, dur=Math.max(.3,+$('#bulkDur').value||2);
-  let t=S.t; const track=findFreeTrack('v',t,dur*lines.length,topTextTrack());
+  let t=S.t; const track=findFreeTrack('v',t,dur*lines.length,topTextTrack(),true);
   for(let ln of lines){
     let speaker;
     if(pk==='speaker'){ const m=ln.match(/^([^:：]{1,12})[:：]\s*(.+)$/); if(m){ let s=P.speakers.find(s=>s.name===m[1].trim()); if(!s){ const cols=['#2f9bff','#ff5fa2','#22b877','#9a5fff','#ff8a00','#00a3c4']; s={id:uid(),name:m[1].trim(),color:cols[P.speakers.length%cols.length]}; P.speakers.push(s); } speaker=s.id; ln=m[2]; } }
@@ -1502,7 +1668,7 @@ function pickMime(){
 $('#exportBtn').onclick=()=>{
   if(!P.clips.length){ toast('타임라인이 비어 있어요'); return; }
   const mime=pickMime(); $('#expFmt').textContent=mime?(mime.startsWith('video/mp4')?'MP4 (H.264)':'WebM — 이 브라우저는 MP4 녹화를 지원하지 않아요'):'이 브라우저는 녹화를 지원하지 않아요';
-  $('#expRange button[data-v="sel"]').disabled=!selClip();
+  $('#expRange button[data-v="sel"]').disabled=!selClips().length;
   openModal('#exportModal');
 };
 for(const id of ['#expRange','#expQ']) $(id).onclick=e=>{ const b=e.target.closest('button'); if(!b||b.disabled) return; $$(id+' button').forEach(x=>x.classList.toggle('on',x===b)); };
@@ -1510,8 +1676,8 @@ let rec=null, recChunks=[];
 $('#expGo').onclick=async()=>{
   $('#exportModal').classList.remove('on');
   const mime=pickMime(); if(!mime){ alert('이 브라우저는 MediaRecorder를 지원하지 않아요.'); return; }
-  const range=$('#expRange .on').dataset.v, c=selClip();
-  const [a,b]=range==='sel'&&c?[c.start,clipEnd(c)]:[0,projDur()];
+  const range=$('#expRange .on').dataset.v, sl=selClips();
+  const [a,b]=range==='sel'&&sl.length?[Math.min(...sl.map(c=>c.start)),Math.max(...sl.map(clipEnd))]:[0,projDur()];
   const bps=+$('#expQ .on').dataset.v*1e6;
   pause(); select(null);
   ensureAudio(); await actx.resume();
@@ -1554,6 +1720,10 @@ document.addEventListener('keydown',e=>{
   if(k===' '){ e.preventDefault(); togglePlay(); }
   else if(mod&&k.toLowerCase()==='b'){ e.preventDefault(); splitAtPlayhead(); }
   else if(mod&&k.toLowerCase()==='d'){ e.preventDefault(); duplicateSel(); }
+  else if(mod&&k.toLowerCase()==='a'){ e.preventDefault(); setSel(P.clips.map(c=>c.id),S.sel); }
+  else if(mod&&k.toLowerCase()==='c'){ e.preventDefault(); copySel(); }
+  else if(mod&&k.toLowerCase()==='x'){ e.preventDefault(); if(selClips().length){ copySel(); deleteSel(false); } }
+  else if(mod&&k.toLowerCase()==='v'){ e.preventDefault(); pasteClips(); }
   else if(mod&&(k==='='||k==='+')){ e.preventDefault(); setZoom(S.pps*1.4); }
   else if(mod&&k==='-'){ e.preventDefault(); setZoom(S.pps/1.4); }
   else if(mod) return;
