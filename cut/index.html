@@ -218,6 +218,11 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
 .modal .box{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);width:min(560px,92vw);max-height:86vh;display:flex;flex-direction:column}
 .modal .box > header{border-radius:14px 14px 0 0;height:48px;font-weight:800}
 .modal .body{padding:14px;overflow:auto}
+.saveopt{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;cursor:pointer}
+.saveopt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.saveopt input{margin-top:3px;accent-color:var(--accent)}
+.saveopt b{display:block;font-size:13px;margin-bottom:2px}
+.saveopt span{font-size:11.5px;color:var(--sub);line-height:1.5}
 .modal .foot{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--border)}
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:10px;font-weight:700;opacity:0;transition:.2s;pointer-events:none;z-index:200}
 .toast.on{opacity:1;transform:translateX(-50%)}
@@ -234,6 +239,9 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
     <div class="sep"></div>
     <button class="btn icon" id="themeBtn" title="테마"></button>
     <button class="btn" id="newBtn" title="새 프로젝트"><svg class="i" viewBox="0 0 24 24"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2zM12 11v6M9 14h6"/></svg>새로</button>
+    <button class="btn" id="openBtn" title="프로젝트 파일(.kcut) 열기 (⌘O)"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1M3 7v10a2 2 0 0 0 2 2h12.5l3.3-7.4A1 1 0 0 0 19.9 10H7.6a1 1 0 0 0-.9.6L3 19"/></svg>열기</button>
+    <button class="btn" id="saveBtn" title="프로젝트를 파일로 저장 (⌘S)"><svg class="i" viewBox="0 0 24 24"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/></svg>저장</button>
+    <input type="file" id="projInput" accept=".kcut,.json" hidden>
     <button class="btn" id="pngBtn" title="현재 프레임을 PNG로 저장 (썸네일용)"><svg class="i" viewBox="0 0 24 24"><path d="M15 8h.01"/><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 16l5-5c.93-.9 2.07-.9 3 0l5 5"/><path d="M14 14l1-1c.93-.9 2.07-.9 3 0l3 3"/></svg>프레임</button>
     <button class="btn primary" id="exportBtn"><svg class="i" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12"/></svg>내보내기</button>
   </header>
@@ -329,6 +337,15 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
     <div class="row"><label>길이</label><input class="num" id="bulkDur" type="number" step="0.1" min="0.3" value="2.0"><span class="hint">초씩, 플레이헤드부터 이어 붙여요</span></div>
   </div>
   <div class="foot"><button class="btn" data-close>취소</button><button class="btn primary" id="bulkGo">추가</button></div>
+</div></div>
+
+<div class="modal" id="saveModal"><div class="box" style="width:min(460px,92vw)">
+  <header><span>프로젝트 파일로 저장</span><div class="sp"></div><button class="btn sm icon" data-close><svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></header>
+  <div class="body">
+    <label class="saveopt"><input type="radio" name="saveMode" value="full" checked><div><b>미디어 포함</b><span>영상·이미지·음원까지 한 파일에 담아요. 다른 컴퓨터나 브라우저에서도 그대로 열려요. <em id="saveSize"></em></span></div></label>
+    <label class="saveopt"><input type="radio" name="saveMode" value="lite"><div><b>편집 내용만 (가벼움)</b><span>타임라인·자막·설정만 저장해요. 열면 미디어 창에서 원본 파일을 다시 가져오면 이름이 같은 파일이 알아서 다시 연결돼요.</span></div></label>
+  </div>
+  <div class="foot"><button class="btn" data-close>취소</button><button class="btn primary" id="saveGo">저장</button></div>
 </div></div>
 
 <div class="toast" id="toast"></div>
@@ -544,14 +561,20 @@ function kindOf(file){
   return null;
 }
 async function importFiles(files, place){
-  const added=[];
+  const added=[]; let relinked=0;
   for(const f of files){
+    if(/\.kcut$/i.test(f.name)){ await openProjectFile(f); return; }
     const kind=kindOf(f); if(!kind){ toast('지원하지 않는 파일: '+f.name); continue; }
+    // a project opened without its media: re-importing the same file reconnects it
+    const lost=P.media.filter(m=>M.get(m.id)?.missing&&m.kind===kind&&m.name===f.name);
+    const re=lost.find(m=>m.size===f.size)||lost[0];
+    if(re){ try{ await idbPut(re.id,f); }catch(e){} await attachMedia(re,f); relinked++; continue; }
     const m={id:uid(), name:f.name, kind, dur:0, w:0, h:0, size:f.size};
     try{ await idbPut(m.id,f); }catch(e){ console.warn('idb put failed',e); toast('저장 공간이 부족해서 새로고침하면 이 파일은 다시 열어야 해요'); }
     await attachMedia(m,f);
     P.media.push(m); added.push(m);
   }
+  if(relinked){ toast(`미디어 ${relinked}개를 다시 연결했어요`); renderBin(); S.dirtyTL=true; renderTimeline(); requestRender(); }
   if(added.length){
     if(place){ let t=place.t; for(const m of added){ const c=addClipFromMedia(m, t, place.track); if(c) t=clipEnd(c); } }
     changed(); renderBin(); renderTimeline();
@@ -1724,6 +1747,7 @@ function projectPanel(){
     <span><kbd>T</kbd></span><span>자막 추가 (마지막 프리셋)</span>
     <span><kbd>Del</kbd></span><span>삭제 · <kbd>⇧</kbd>Del 틈 메우며 삭제</span>
     <span><kbd>⌘</kbd><kbd>D</kbd></span><span>복제 · <kbd>⌘</kbd><kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd> 복사·잘라내기·붙여넣기</span>
+    <span><kbd>⌘</kbd><kbd>S</kbd></span><span>파일로 저장 · <kbd>⌘</kbd><kbd>O</kbd> 열기</span>
     <span><kbd>⌥</kbd>+드래그</span><span>끌어서 복제 (타임라인)</span>
     <span><kbd>⇧</kbd>/<kbd>⌘</kbd>+클릭</span><span>여러 개 선택 · 빈 곳 드래그로 범위 선택</span>
     <span><kbd>⌘</kbd><kbd>A</kbd></span><span>전체 선택</span>
@@ -1814,6 +1838,8 @@ document.addEventListener('keydown',e=>{
   const mod=e.metaKey||e.ctrlKey;
   if(mod&&e.key.toLowerCase()==='z'&&!typing){ e.preventDefault(); e.shiftKey?redo():undo(); return; }
   if(mod&&e.key.toLowerCase()==='y'&&!typing){ e.preventDefault(); redo(); return; }
+  if(mod&&e.key.toLowerCase()==='s'){ e.preventDefault(); openSaveModal(); return; }
+  if(mod&&e.key.toLowerCase()==='o'){ e.preventDefault(); $('#openBtn').click(); return; }
   if(typing) return;
   const k=e.key;
   if(k===' '){ e.preventDefault(); togglePlay(); }
@@ -1840,13 +1866,73 @@ document.addEventListener('keydown',e=>{
   else if(k==='Escape') select(null);
 });
 
+/* ============================ project file (.kcut) ============================
+   layout: "KCUT" | uint32 LE header length | header JSON (utf-8) | media blobs back to back
+   header = {kcut:1, project:P, media:[{id, off, size, type}]} — offsets are relative to the blob area */
+const fileName=ext=>((P.name||'키리컷').replace(/[\\/:*?"<>|]+/g,'_').trim()||'키리컷')+ext;
+function fmtBytes(n){ return n>1e9?(n/1e9).toFixed(1)+'GB':n>1e6?Math.round(n/1e6)+'MB':Math.max(1,Math.round(n/1e3))+'KB'; }
+function openSaveModal(){
+  const sz=P.media.reduce((a,m)=>a+(M.get(m.id)?.blob?.size||0),0);
+  $('#saveSize').textContent=sz?`(약 ${fmtBytes(sz)})`:'';
+  openModal('#saveModal');
+}
+async function saveProjectFile(withMedia){
+  closeGroup();
+  const media=[], parts=[]; let off=0, skipped=0;
+  if(withMedia) for(const m of P.media){
+    const b=M.get(m.id)?.blob; if(!b){ skipped++; continue; }
+    media.push({id:m.id,off,size:b.size,type:b.type||''}); parts.push(b); off+=b.size;
+  }
+  const head=new TextEncoder().encode(JSON.stringify({kcut:1,saved:new Date().toISOString(),project:P,media}));
+  const pre=new Uint8Array(8); pre.set([75,67,85,84]); new DataView(pre.buffer).setUint32(4,head.length,true);
+  const blob=new Blob([pre,head,...parts],{type:'application/octet-stream'});
+  const name=fileName('.kcut');
+  if(window.showSaveFilePicker){
+    try{
+      const h=await showSaveFilePicker({suggestedName:name,types:[{description:'키리컷 프로젝트',accept:{'application/octet-stream':['.kcut']}}]});
+      toast('저장하는 중…'); const w=await h.createWritable(); await w.write(blob); await w.close();
+    }catch(e){ if(e.name==='AbortError') return false; console.warn(e); download(name,blob); }
+  } else download(name,blob);
+  toast(`저장했어요 · ${fmtBytes(blob.size)}`+(skipped?` (불러오지 못한 미디어 ${skipped}개 제외)`:''));
+  return true;
+}
+async function resetRuntime(){
+  pause(); for(const pool of pools.values()) for(const e of pool){ e.el.pause(); e.el.removeAttribute('src'); }
+  pools.clear(); assigned.clear(); for(const R of M.values()) R.url&&URL.revokeObjectURL(R.url); M.clear();
+  await idbClear(); S.sel=null; S.multi=new Set(); S.t=0; undoStack=[]; redoStack=[];
+}
+async function openProjectFile(file){
+  let data, area=null;
+  try{
+    const pre=new Uint8Array(await file.slice(0,8).arrayBuffer());
+    if(String.fromCharCode(...pre.slice(0,4))==='KCUT'){
+      const n=new DataView(pre.buffer).getUint32(4,true);
+      data=JSON.parse(new TextDecoder().decode(await file.slice(8,8+n).arrayBuffer())); area=8+n;
+    } else data=JSON.parse(await file.text());
+    if(data.kcut) data=Object.assign({},data); else data={project:data,media:[]};   // bare project JSON
+    if(!data.project||data.project.v!==1||!Array.isArray(data.project.clips)) throw 0;
+  }catch(e){ toast('키리컷 프로젝트 파일이 아니에요'); return; }
+  if((P.clips.length||P.media.length)&&!confirm(`"${data.project.name||file.name}"을(를) 열면 지금 작업은 사라져요. 먼저 저장하려면 취소를 누르세요.\n열까요?`)) return;
+  toast('여는 중…');
+  await resetRuntime();
+  P=Object.assign(newProject(),data.project); ensureMain(); P.fonts=(P.fonts||[]).filter(f=>f.families);
+  for(const e of data.media||[]){ if(area==null) break; try{ await idbPut(e.id,file.slice(area+e.off,area+e.off+e.size,e.type)); }catch(err){ console.warn(err); } }
+  histBase=JSON.stringify(P); scheduleSave(); fullRefresh();
+  restoreFonts(); await restoreMedia();
+  renderBin(); S.dirtyTL=true; renderTimeline(); requestRender(); if(projDur()>0) fitTimeline(); ensureTextFonts().then(requestRender);
+  const miss=P.media.filter(m=>M.get(m.id)?.missing).length;
+  toast(miss?`열었어요 · 미디어 ${miss}개는 원본 파일을 다시 가져와 주세요`:'프로젝트를 열었어요');
+}
+$('#saveBtn').onclick=openSaveModal;
+$('#saveGo').onclick=async()=>{ const full=document.querySelector('input[name=saveMode]:checked').value==='full'; $('#saveModal').classList.remove('on'); await saveProjectFile(full); };
+$('#openBtn').onclick=()=>$('#projInput').click();
+$('#projInput').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) openProjectFile(f); };
+
 /* ============================ misc wiring & boot ============================ */
 $('#projName').oninput=e=>{ P.name=e.target.value; changed(); };
 $('#newBtn').onclick=async()=>{
   if(!confirm('지금 프로젝트와 가져온 미디어를 모두 지우고 새로 시작할까요?')) return;
-  pause(); for(const pool of pools.values()) for(const e of pool){ e.el.pause(); e.el.removeAttribute('src'); }
-  pools.clear(); assigned.clear(); for(const R of M.values()) R.url&&URL.revokeObjectURL(R.url); M.clear();
-  await idbClear(); P=newProject(); S.sel=null; S.t=0; undoStack=[]; redoStack=[]; histBase=JSON.stringify(P);
+  await resetRuntime(); P=newProject(); histBase=JSON.stringify(P);
   scheduleSave(); fullRefresh();
 };
 function fullRefresh(){ $('#projName').value=P.name||''; resizeCanvas(); renderBin(); S.dirtyTL=true; renderTimeline(); renderInspector(); updateUndoBtns(); requestRender(); }
