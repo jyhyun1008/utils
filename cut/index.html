@@ -221,6 +221,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
 .modal .box{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);width:min(560px,92vw);max-height:86vh;display:flex;flex-direction:column}
 .modal .box > header{border-radius:14px 14px 0 0;height:48px;font-weight:800}
 .modal .body{padding:14px;overflow:auto}
+.srtbox{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
 .saveopt{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;cursor:pointer}
 .saveopt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
 .saveopt input{margin-top:3px;accent-color:var(--accent)}
@@ -255,7 +256,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
         <button class="btn sm" id="importBtn"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>가져오기</button>
       </div>
       <div class="scroll"><div class="bin-list" id="binList"></div></div>
-      <input type="file" id="fileInput" multiple accept="video/*,image/*,audio/*" hidden>
+      <input type="file" id="fileInput" multiple accept="video/*,image/*,audio/*,.srt,.vtt" hidden>
     </section>
 
     <section class="viewer">
@@ -338,6 +339,12 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
     <textarea id="bulkText" rows="10" placeholder="한 줄 = 자막 하나&#10;빈 줄은 건너뛰어요&#10;줄 안에서 줄바꿈하려면 / 를 쓰세요 (예: 첫줄/둘째줄)&#10;&#10;화자 자막은 '이름: 대사' 형식으로 쓰면 화자가 자동으로 지정돼요"></textarea>
     <div class="row" style="margin-top:10px"><label>프리셋</label><select id="bulkPreset" class="grow"></select></div>
     <div class="row"><label>길이</label><input class="num" id="bulkDur" type="number" step="0.1" min="0.3" value="2.0"><span class="hint">초씩, 플레이헤드부터 이어 붙여요</span></div>
+    <div class="srtbox">
+      <div class="row" style="margin:0"><b style="font-size:12px">자막 파일 (SRT · VTT)</b><div class="sp"></div><button class="btn sm" id="srtBtn">파일 선택…</button></div>
+      <div class="row" style="margin:8px 0 0"><label>시작 위치</label><div class="seg" id="srtAt"><button data-v="0" class="on">0초부터</button><button data-v="t">플레이헤드부터</button></div></div>
+      <div class="hint">파일 안의 시간 그대로 위 프리셋으로 들어가고, 넣은 자막이 전부 선택돼요. 타임라인에 바로 끌어 놓아도 돼요.</div>
+    </div>
+    <input type="file" id="srtInput" accept=".srt,.vtt,text/vtt" hidden>
   </div>
   <div class="foot"><button class="btn" data-close>취소</button><button class="btn primary" id="bulkGo">추가</button></div>
 </div></div>
@@ -570,6 +577,7 @@ async function importFiles(files, place){
   const added=[]; let relinked=0;
   for(const f of files){
     if(/\.kcut$/i.test(f.name)){ await openProjectFile(f); return; }
+    if(/\.(srt|vtt)$/i.test(f.name)){ await importSubtitleFile(f,0,P.lastPreset||'basic'); continue; }
     const kind=kindOf(f); if(!kind){ toast('지원하지 않는 파일: '+f.name); continue; }
     // a project opened without its media: re-importing the same file reconnects it
     const lost=P.media.filter(m=>M.get(m.id)?.missing&&m.kind===kind&&m.name===f.name);
@@ -1661,7 +1669,8 @@ function renderInspector(){
   }
   h+=`<div class="sect"><h5>타이밍</h5>
     <div class="row"><label>시작</label><input class="num" type="number" id="tStart" step="0.01" min="0" value="${c.start.toFixed(2)}" style="width:80px"${isMainTrack(c.track)?' disabled title="메인 트랙 클립은 순서대로 자동 배치돼요"':''}><label style="width:auto">길이</label><input class="num" type="number" id="tDur" step="0.01" min="0.05" value="${c.dur.toFixed(2)}" style="width:80px"></div>
-    <div class="row"><button class="btn sm" id="iSplit">플레이헤드에서 자르기</button><button class="btn sm" id="iDup">복제</button><div class="sp"></div><button class="btn sm danger" id="iDel">삭제</button></div></div>`;
+    <div class="row"><button class="btn sm" id="iSplit">플레이헤드에서 자르기</button><button class="btn sm" id="iDup">복제</button><div class="sp"></div><button class="btn sm danger" id="iDel">삭제</button></div>
+    ${c.type!=='audio'?styleRow():''}</div>`;
   box.innerHTML=h;
   bindClipPanel(c);
   refreshInspectorValues();
@@ -1689,7 +1698,7 @@ function bindClipPanel(c){
   if($('#volR')){ const sv=v=>{ c.vol=clamp(+v,0,200); $('#volR').value=c.vol; $('#volN').value=c.vol; changed(); S.dirtyTL=true; renderTimeline(); }; $('#volR').oninput=e=>sv(e.target.value); $('#volN').onchange=e=>sv(e.target.value); }
   $('#tStart').onchange=e=>{ c.start=Math.max(0,+e.target.value); resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); };
   $('#tDur').onchange=e=>{ const sn=mainSnap(); c.dur=clamp(+e.target.value,1/P.fps,maxDurFor(c)); if(isMainTrack(c.track)) fixCollisions(mainApply(sn)); resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); };
-  $('#iSplit').onclick=splitAtPlayhead; $('#iDup').onclick=duplicateSel; $('#iDel').onclick=()=>deleteSel(false);
+  $('#iSplit').onclick=splitAtPlayhead; $('#iDup').onclick=duplicateSel; $('#iDel').onclick=()=>deleteSel(false); bindStyleRow();
   if(c.type==='text') bindTextPanel(c);
 }
 
@@ -1723,7 +1732,7 @@ function multiPanel(){
     <div class="row"><label>들어올 때</label><select class="grow" id="mTinT">${opt(transOpts(tinT),tinT)}</select><input class="num" type="number" id="mTinD" min="0.05" step="0.05" value="${tinD??''}" placeholder="—"></div>
     <div class="row"><label>나갈 때</label><select class="grow" id="mToutT">${opt(transOpts(toutT),toutT)}</select><input class="num" type="number" id="mToutD" min="0.05" step="0.05" value="${toutD??''}" placeholder="—"></div></div>`;
   if(av.length){ const v=same(av,c=>c.vol); h+=`<div class="sect"><h5>오디오</h5><div class="row"><label>볼륨</label><input type="range" id="mVolR" min="0" max="200" value="${v??100}"><input class="num" type="number" id="mVol" value="${v??''}" placeholder="여러 값"></div></div>`; }
-  h+=`<div class="sect"><div class="row"><button class="btn sm" id="mSplit">플레이헤드에서 자르기</button><button class="btn sm" id="mDup">복제</button><div class="sp"></div><button class="btn sm danger" id="mDel">삭제</button></div></div>`;
+  h+=`<div class="sect"><div class="row"><button class="btn sm" id="mSplit">플레이헤드에서 자르기</button><button class="btn sm" id="mDup">복제</button><div class="sp"></div><button class="btn sm danger" id="mDel">삭제</button></div>${vis.length?styleRow():''}</div>`;
   return h;
 }
 function bindMultiPanel(){
@@ -1751,7 +1760,7 @@ function bindMultiPanel(){
   ['#mTinT','#mTinD','#mToutT','#mToutD'].forEach(id=>on(id,'change',tr));
   if(av.length){ const sv=v=>{ v=clamp(+v,0,200); av.forEach(c=>c.vol=v); $('#mVolR').value=v; $('#mVol').value=v; done(); };
     on('#mVolR','input',el=>sv(el.value)); on('#mVol','change',el=>el.value!==''&&sv(el.value)); }
-  on('#mSplit','click',splitAtPlayhead); on('#mDup','click',duplicateSel); on('#mDel','click',()=>deleteSel(false));
+  on('#mSplit','click',splitAtPlayhead); on('#mDup','click',duplicateSel); on('#mDel','click',()=>deleteSel(false)); bindStyleRow();
 }
 
 /* --- text panel --- */
@@ -1850,6 +1859,7 @@ function projectPanel(){
     <span><kbd>Del</kbd></span><span>삭제 · <kbd>⇧</kbd>Del 틈 메우며 삭제</span>
     <span><kbd>⌘</kbd><kbd>D</kbd></span><span>복제 · <kbd>⌘</kbd><kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd> 복사·잘라내기·붙여넣기</span>
     <span><kbd>⌘</kbd><kbd>S</kbd></span><span>파일로 저장 · <kbd>⌘</kbd><kbd>O</kbd> 열기</span>
+    <span><kbd>⌥</kbd><kbd>⌘</kbd><kbd>C</kbd></span><span>서식 복사 · <kbd>⌥</kbd><kbd>⌘</kbd><kbd>V</kbd> 선택한 클립에 서식 붙여넣기</span>
     <span><kbd>⌥</kbd>+드래그</span><span>끌어서 복제 (타임라인)</span>
     <span><kbd>⇧</kbd>/<kbd>⌘</kbd>+클릭</span><span>여러 개 선택 · 빈 곳 드래그로 범위 선택</span>
     <span><kbd>⌘</kbd><kbd>A</kbd></span><span>전체 선택</span>
@@ -1884,6 +1894,94 @@ $('#bulkGo').onclick=()=>{
   P.lastPreset=pk; $('#bulkModal').classList.remove('on'); $('#bulkText').value='';
   changed(); S.dirtyTL=true; renderTimeline(); ensureTextFonts(); toast(`자막 ${lines.length}개를 추가했어요`);
 };
+
+/* --- subtitle files (SRT / WebVTT) --- */
+function parseSubs(txt){
+  txt=txt.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+  const ts=x=>{ const m=x.trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?$/); if(!m) return NaN; return (+m[1]||0)*3600+(+m[2])*60+(+m[3])+(m[4]?+m[4].padEnd(3,'0')/1000:0); };
+  const out=[];
+  for(const block of txt.split(/\n\s*\n/)){
+    const lines=block.split('\n'); const i=lines.findIndex(l=>l.includes('-->')); if(i<0) continue;
+    const [a,b]=lines[i].split('-->'); const t0=ts(a), t1=ts((b||'').trim().split(/\s+/)[0]);
+    if(isNaN(t0)||isNaN(t1)||t1<=t0) continue;
+    const raw=lines.slice(i+1).join('\n'), who=raw.match(/<v(?:\.[\w.]+)?\s+([^>]+)>/)?.[1].trim();
+    const text=raw
+      .replace(/\{\\[^}]*\}/g,'')            // {\an8} style overrides
+      .replace(/<\/?(?:[a-z]+|c\.[\w.]+|v[^>]*)>/gi,'') // <i>, <b>, <font>, <v name>
+      .replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ')
+      .split('\n').map(s=>s.trim()).filter(Boolean).join('\n');
+    if(text) out.push({t0,t1,text,who});
+  }
+  return out;
+}
+function speakerFor(name){
+  let s=P.speakers.find(s=>s.name===name);
+  if(!s){ const cols=['#2f9bff','#ff5fa2','#22b877','#9a5fff','#ff8a00','#00a3c4']; s={id:uid(),name,color:cols[P.speakers.length%cols.length]}; P.speakers.push(s); }
+  return s.id;
+}
+async function importSubtitleFile(f,offset,pk){
+  const cues=parseSubs(await f.text());
+  if(!cues.length){ toast('자막을 찾지 못했어요: '+f.name); return []; }
+  cues.sort((a,b)=>a.t0-b.t0);
+  const s0=offset+cues[0].t0, s1=offset+cues[cues.length-1].t1;
+  const base=findFreeTrack('v',s0,s1-s0,topTextTrack(),true);
+  const out=[];
+  for(const q of cues){
+    let text=q.text, speaker;
+    if(pk==='speaker'&&q.who) speaker=speakerFor(q.who);
+    else if(pk==='speaker'){ const m=text.match(/^([^:：\n]{1,12})[:：]\s*([\s\S]+)$/); if(m){ speaker=speakerFor(m[1].trim()); text=m[2]; } }
+    const c=makeTextClip(pk,offset+q.t0,text,{dur:q.t1-q.t0,speaker,track:base});
+    c.dur=q.t1-q.t0; P.clips.push(c); out.push(c);
+  }
+  P.lastPreset=pk; setSel(out.map(c=>c.id),out[0].id);
+  commit(); S.dirtyTL=true; renderTimeline(); renderInspector(); ensureTextFonts();
+  toast(`자막 ${out.length}개를 넣었어요 — 전부 선택돼 있어요 (${STYLE_KEYS.paste}로 서식 붙여넣기)`);
+  return out;
+}
+$('#srtBtn').onclick=()=>$('#srtInput').click();
+$('#srtAt').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; $$('#srtAt button').forEach(x=>x.classList.toggle('on',x===b)); };
+$('#srtInput').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  const off=$('#srtAt .on')?.dataset.v==='t'?S.t:0;
+  const out=await importSubtitleFile(f,off,$('#bulkPreset').value);
+  if(out.length) $('#bulkModal').classList.remove('on');
+};
+
+/* --- copy / paste formatting (style, preset, transform, transitions — not the text or timing) --- */
+const isMac=/Mac|iPhone|iPad/.test(navigator.platform);
+const STYLE_KEYS={copy:isMac?'⌥⌘C':'Ctrl+Alt+C', paste:isMac?'⌥⌘V':'Ctrl+Alt+V'};
+let styleClip=null;
+function copyStyle(){
+  const c=selClip(); if(!c||c.type==='audio'){ toast('서식을 복사할 자막이나 클립을 선택하세요'); return; }
+  styleClip={type:c.type, preset:c.preset, st:deepClone(c.st), p:deepClone(c.p), kf:deepClone(c.kf), tin:deepClone(c.tin), tout:deepClone(c.tout), speaker:c.speaker, fit:c.fit};
+  toast(`서식 복사 — 클립을 여러 개 골라 ${STYLE_KEYS.paste}로 붙여넣기`);
+  if(selIds().size<=1) renderInspector();
+}
+function pasteStyle(){
+  if(!styleClip){ toast(`먼저 ${STYLE_KEYS.copy}로 서식을 복사하세요`); return; }
+  const src=styleClip, list=selClips().filter(c=>c.type!=='audio'); if(!list.length) return;
+  let n=0;
+  for(const c of list){
+    if(c.type==='text'&&src.type==='text'){
+      const wasDefault=c.text===PRESETS[c.preset]?.text;
+      c.preset=src.preset; c.st=deepClone(src.st); if(src.speaker&&src.preset==='speaker') c.speaker=src.speaker;
+      if(wasDefault) c.text=PRESETS[src.preset].text; if(c.preset==='translate'&&!c.sub) c.sub=PRESETS.translate.sub;
+    } else if(c.type!=='text'&&src.type!=='text'){ c.fit=src.fit; }
+    else continue;   // text ↔ media: shapes differ, skip
+    // keyframes are kept only when they fit inside the target clip
+    c.p=deepClone(src.p); c.kf={};
+    for(const k in src.kf){ const f=src.kf[k].filter(x=>x.t<=c.dur+1e-6); if(f.length) c.kf[k]=deepClone(f); }
+    c.tin=deepClone(src.tin); c.tout=deepClone(src.tout); n++;
+  }
+  if(!n){ toast(src.type==='text'?'자막에만 붙일 수 있어요':'영상·이미지 클립에만 붙일 수 있어요'); return; }
+  if(src.type==='text') P.lastPreset=src.preset;
+  commit(); S.dirtyTL=true; renderTimeline(); renderInspector(); ensureTextFonts(); requestRender();
+  toast(`${n}개에 서식을 붙였어요`);
+}
+function styleRow(){
+  return `<div class="row"><button class="btn sm" id="stCopy" title="${STYLE_KEYS.copy}">서식 복사</button><button class="btn sm" id="stPaste" title="${STYLE_KEYS.paste}"${styleClip?'':' disabled'}>서식 붙여넣기</button><span class="hint">${styleClip?(styleClip.type==='text'?'자막 서식 복사됨':'클립 서식 복사됨'):''}</span></div>`;
+}
+function bindStyleRow(){ $('#stCopy')&&($('#stCopy').onclick=copyStyle); $('#stPaste')&&($('#stPaste').onclick=pasteStyle); }
 
 /* ============================ export ============================ */
 function pickMime(){
@@ -1947,6 +2045,8 @@ document.addEventListener('keydown',e=>{
   if(k===' '){ e.preventDefault(); togglePlay(); }
   else if(mod&&k.toLowerCase()==='b'){ e.preventDefault(); splitAtPlayhead(); }
   else if(mod&&k.toLowerCase()==='d'){ e.preventDefault(); duplicateSel(); }
+  else if(mod&&e.altKey&&e.code==='KeyC'){ e.preventDefault(); copyStyle(); }
+  else if(mod&&e.altKey&&e.code==='KeyV'){ e.preventDefault(); pasteStyle(); }
   else if(mod&&k.toLowerCase()==='a'){ e.preventDefault(); setSel(P.clips.map(c=>c.id),S.sel); }
   else if(mod&&k.toLowerCase()==='c'){ e.preventDefault(); copySel(); }
   else if(mod&&k.toLowerCase()==='x'){ e.preventDefault(); if(selClips().length){ copySel(); deleteSel(false); } }
