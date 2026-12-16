@@ -325,8 +325,10 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
 <div class="modal" id="exportModal"><div class="box">
   <header><span>내보내기</span><div class="sp"></div><button class="btn sm icon" data-close><svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></header>
   <div class="body">
+    <div class="row"><label>내보낼 것</label><div class="seg" id="expKind"><button data-v="video" class="on">영상</button><button data-v="mp3">음원만 (MP3)</button></div></div>
     <div class="row"><label>범위</label><div class="seg" id="expRange"><button data-v="all" class="on">전체</button><button data-v="sel">선택한 클립 구간</button></div></div>
-    <div class="row"><label>화질</label><div class="seg" id="expQ"><button data-v="8">보통</button><button data-v="16" class="on">높음</button><button data-v="30">최고</button></div></div>
+    <div class="row" id="expQRow"><label>화질</label><div class="seg" id="expQ"><button data-v="8">보통</button><button data-v="16" class="on">높음</button><button data-v="30">최고</button></div></div>
+    <div class="row hidden" id="expAQRow"><label>음질</label><div class="seg" id="expAQ"><button data-v="128">128kbps</button><button data-v="192" class="on">192kbps</button><button data-v="320">320kbps</button></div></div>
     <div class="row"><label>형식</label><span class="hint" id="expFmt"></span></div>
     <p class="hint" style="margin:10px 0 0">실시간으로 재생하면서 녹화하는 방식이라 영상 길이만큼 걸려요. 내보내는 동안에는 <b>이 탭을 화면에 띄워 두세요</b> (다른 탭으로 가면 프레임이 멈춰요).</p>
   </div>
@@ -1988,19 +1990,87 @@ function pickMime(){
   const c=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
   return c.find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
 }
+function expKindUI(){
+  const mp3=$('#expKind .on').dataset.v==='mp3', mime=pickMime();
+  $('#expQRow').classList.toggle('hidden',mp3); $('#expAQRow').classList.toggle('hidden',!mp3);
+  $('#expFmt').textContent=mp3?'MP3 · 스테레오 · 효과음·BGM·볼륨·페이드 모두 섞여서 나와요'
+    :mime?(mime.startsWith('video/mp4')?'MP4 (H.264)':'WebM — 이 브라우저는 MP4 녹화를 지원하지 않아요'):'이 브라우저는 녹화를 지원하지 않아요';
+}
 $('#exportBtn').onclick=()=>{
   if(!P.clips.length){ toast('타임라인이 비어 있어요'); return; }
-  const mime=pickMime(); $('#expFmt').textContent=mime?(mime.startsWith('video/mp4')?'MP4 (H.264)':'WebM — 이 브라우저는 MP4 녹화를 지원하지 않아요'):'이 브라우저는 녹화를 지원하지 않아요';
+  expKindUI();
   $('#expRange button[data-v="sel"]').disabled=!selClips().length;
   openModal('#exportModal');
 };
-for(const id of ['#expRange','#expQ']) $(id).onclick=e=>{ const b=e.target.closest('button'); if(!b||b.disabled) return; $$(id+' button').forEach(x=>x.classList.toggle('on',x===b)); };
+for(const id of ['#expRange','#expQ','#expKind','#expAQ']) $(id).onclick=e=>{ const b=e.target.closest('button'); if(!b||b.disabled) return; $$(id+' button').forEach(x=>x.classList.toggle('on',x===b)); if(id==='#expKind') expKindUI(); };
+
+/* --- MP3: capture the mixed master bus as raw PCM while it plays, encode with LAME in a worker --- */
+const LAME_URL='https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';
+const MP3_WORKER=`importScripts('${LAME_URL}');
+let enc=null, out=[];
+const i16=f=>{ const o=new Int16Array(f.length); for(let i=0;i<f.length;i++){ const v=f[i]<-1?-1:f[i]>1?1:f[i]; o[i]=v<0?v*32768:v*32767; } return o; };
+onmessage=e=>{ const d=e.data;
+  if(d.init){ enc=new lamejs.Mp3Encoder(2,d.rate,d.kbps); out=[]; postMessage({ready:1}); }
+  else if(d.l){ const L=i16(d.l), R=i16(d.r); for(let i=0;i<L.length;i+=1152*8){ const b=enc.encodeBuffer(L.subarray(i,i+1152*8),R.subarray(i,i+1152*8)); if(b.length) out.push(new Uint8Array(b)); } }
+  else if(d.end){ const b=enc.flush(); if(b.length) out.push(new Uint8Array(b)); postMessage({blob:new Blob(out,{type:'audio/mpeg'})}); out=[]; }
+};`;
+const REC_WORKLET=`class KRec extends AudioWorkletProcessor{
+  constructor(){ super(); this.n=0; this.L=new Float32Array(16384); this.R=new Float32Array(16384); this.on=true;
+    this.port.onmessage=e=>{ if(e.data==='flush'){ this.send(); this.on=false; this.port.postMessage('done'); } }; }
+  send(){ if(this.n){ this.port.postMessage({l:this.L.slice(0,this.n),r:this.R.slice(0,this.n)}); this.n=0; } }
+  process(inputs){ if(!this.on) return false;
+    const i=inputs[0], len=i&&i[0]?i[0].length:128;
+    if(i&&i[0]){ this.L.set(i[0],this.n); this.R.set(i[1]||i[0],this.n); } else { this.L.fill(0,this.n,this.n+len); this.R.fill(0,this.n,this.n+len); }
+    this.n+=len; if(this.n>16384-128) this.send(); return true; }
+}
+registerProcessor('kcut-rec',KRec);`;
+let mp3=null; // {worker, node, frames, need, done}
+async function startMp3(a,b,kbps){
+  ensureAudio(); await actx.resume();
+  const worker=new Worker(URL.createObjectURL(new Blob([MP3_WORKER],{type:'text/javascript'})));
+  const ready=await new Promise(res=>{ worker.onmessage=e=>e.data.ready&&res(true); worker.onerror=e=>{ e.preventDefault(); res(false); }; worker.postMessage({init:1,rate:actx.sampleRate,kbps}); setTimeout(()=>res(false),15000); });
+  if(!ready){ worker.terminate(); alert('MP3 인코더를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'); return null; }
+  if(!actx._krec){
+    try{ await actx.audioWorklet.addModule(URL.createObjectURL(new Blob([REC_WORKLET],{type:'text/javascript'}))); }
+    catch(e){ try{ await actx.audioWorklet.addModule('data:text/javascript;charset=utf-8,'+encodeURIComponent(REC_WORKLET)); }catch(e2){ worker.terminate(); alert('이 브라우저에서는 음원 녹음을 시작할 수 없어요: '+e2.message); return null; } }
+    actx._krec=true; }
+  const node=new AudioWorkletNode(actx,'kcut-rec',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit'});
+  const st={worker,node,frames:0,need:Math.round((b-a)*actx.sampleRate)};
+  node.port.onmessage=e=>{ const d=e.data; if(d==='done'){ st.flushed?.(); return; }
+    // keep exactly the export length: drop overshoot after the end
+    const k=Math.min(d.l.length,st.need-st.frames); if(k<=0) return;
+    const l=k<d.l.length?d.l.slice(0,k):d.l, r=k<d.r.length?d.r.slice(0,k):d.r;
+    st.frames+=k; worker.postMessage({l,r},[l.buffer,r.buffer]); };
+  return st;
+}
+async function finishMp3(cancel){
+  const st=mp3; mp3=null; if(!st) return;
+  await new Promise(res=>{ st.flushed=res; st.node.port.postMessage('flush'); setTimeout(res,1000); });
+  try{ master.disconnect(st.node); }catch(e){} st.node.disconnect();
+  if(cancel){ st.worker.terminate(); return; }
+  if(st.frames<st.need){ const z=new Float32Array(Math.min(st.need-st.frames,actx.sampleRate*2)); st.worker.postMessage({l:z,r:z.slice()}); }
+  const blob=await new Promise(res=>{ st.worker.onmessage=e=>e.data.blob&&res(e.data.blob); st.worker.postMessage({end:1}); });
+  st.worker.terminate();
+  download((P.name||'kiricut').replace(/[\\/:*?"<>|]/g,'_')+'.mp3',blob);
+}
 let rec=null, recChunks=[];
 $('#expGo').onclick=async()=>{
   $('#exportModal').classList.remove('on');
-  const mime=pickMime(); if(!mime){ alert('이 브라우저는 MediaRecorder를 지원하지 않아요.'); return; }
   const range=$('#expRange .on').dataset.v, sl=selClips();
   const [a,b]=range==='sel'&&sl.length?[Math.min(...sl.map(c=>c.start)),Math.max(...sl.map(clipEnd))]:[0,projDur()];
+  if($('#expKind .on').dataset.v==='mp3'){
+    pause(); select(null);
+    $('#recMsg').textContent='MP3 인코더 준비 중…'; $('#recBar').style.width='0%'; $('#recBox').classList.add('on'); $('#app').style.pointerEvents='none'; $('#recBox').style.pointerEvents='auto';
+    let st=null; try{ st=await startMp3(a,b,+$('#expAQ .on').dataset.v); }catch(e){ console.error(e); alert('MP3 내보내기를 시작하지 못했어요: '+e.message); }
+    if(!st){ $('#recBox').classList.remove('on'); $('#app').style.pointerEvents=''; return; }
+    S.exporting=true; S.expStart=a; S.expEnd=b; ov.innerHTML=''; rec=null;
+    S.t=a; syncMedia(a); await waitSeeks(); drawFrame();
+    mp3=st; master.connect(st.node); st.node.connect(actx.destination);
+    play(a);
+    S._expTick=setInterval(()=>{ const p=(S.t-a)/Math.max(.01,b-a); $('#recBar').style.width=(p*100)+'%'; $('#recMsg').textContent=`음원 내보내는 중 ${fmtTC(S.t-a)} / ${fmtTC(b-a)}`; },200);
+    return;
+  }
+  const mime=pickMime(); if(!mime){ alert('이 브라우저는 MediaRecorder를 지원하지 않아요.'); return; }
   const bps=+$('#expQ .on').dataset.v*1e6;
   pause(); select(null);
   ensureAudio(); await actx.resume();
@@ -2025,6 +2095,9 @@ $('#expGo').onclick=async()=>{
 function waitSeeks(){ return new Promise(res=>{ const t0=performance.now(); const chk=()=>{ const busy=[...assigned.values()].some(e=>e.el.seeking||e.el.readyState<2); if(!busy||performance.now()-t0>4000) res(); else setTimeout(chk,40); }; chk(); }); }
 function finishExport(){
   clearInterval(S._expTick);
+  if(mp3){ const cancel=!!S._expCancel; S._expCancel=false; $('#recMsg').textContent='MP3 마무리 중…'; $('#recBar').style.width='100%';
+    finishMp3(cancel).catch(e=>{ console.error(e); alert('MP3를 만들지 못했어요: '+e.message); }).finally(()=>{ S.exporting=false; $('#recBox').classList.remove('on'); $('#app').style.pointerEvents=''; requestRender(); toast(cancel?'내보내기를 중지했어요':'MP3 내보내기 완료!'); });
+    return; }
   setTimeout(()=>{ if(rec&&rec.state!=='inactive') rec.stop(); S.exporting=false; setFullRes(false); $('#recBox').classList.remove('on'); $('#app').style.pointerEvents=''; requestRender(); toast(S._expCancel?'내보내기를 중지했어요':'내보내기 완료!'); },150);
 }
 $('#recStop').onclick=()=>{ S._expCancel=true; pause(); finishExport(); };
