@@ -566,6 +566,110 @@ async function idbGet(k){ const d=await db(); return new Promise((res,rej)=>{ co
 async function idbDel(k){ const d=await db(); return new Promise(res=>{ const tx=d.transaction('blobs','readwrite'); tx.objectStore('blobs').delete(k); tx.oncomplete=res; tx.onerror=res; }); }
 async function idbClear(){ const d=await db(); return new Promise(res=>{ const tx=d.transaction('blobs','readwrite'); tx.objectStore('blobs').clear(); tx.oncomplete=res; tx.onerror=res; }); }
 
+/* ============================ HDR → SDR ============================
+   Chrome converts HDR (PQ / HLG) video differently per OS / GPU when drawing it to a canvas — washed out on some
+   Windows setups, too dark on others. So we measure: a tiny embedded HDR clip with known SDR colors is drawn the
+   same way, and the distortion this browser applies is fitted (per-channel curve + 3×3 matrix) and undone in a shader. */
+const HDR_CAL={pq:'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAMwEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggFBTbuMU6uEHFO7a1OsggMa7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjMuMTYuMTAwV0GNTGF2ZjYzLjE2LjEwMESJiECXcAAAAAAAFlSua+SuAQAAAAAAAFvXgQFzxYhnWolb02VYQ5yBACK1nIN1bmSIgQCGhVZfVlA5g4EBI+ODhB3NZQDgnbCCAQC6gYCagQJVsJBVuoEQVbGBCVW7gQlVuYEBVe6BAOwBAAAAAAAAAgAAElTDZ0CAc3OgY8CAZ8iaRaOHRU5DT0RFUkSHjUxhdmY2My4xNi4xMDBzc9pjwItjxYhnWolb02VYQ2fIpUWjh0VOQ09ERVJEh5hMYXZjNjMuMjQuMTAwIGxpYnZweC12cDlnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAxLjUwMDAwMDAwMAAfQ7Z1QU3ngQCjQRuBAACAkkmDQgAH+AP7ABwSDgwAAACAfyfR/x2VI6D/isqR4D+wAHfI3/XnRsPSqJQ79sJX2TYd49g0T3sETnfJc0jMb3wiCs8cjqbPcYw3u3KbYMg28Tm5MFUzcN1cdmSfRzO8RArYvZMYDQHMZnDAASC0KcQAq53GfzxL99D4/oaz7qsKoMJhpGdYKGAqyWuXzTguD8Zh6ckMu8IqEJyTj43tUOP+502x56fjsenUP9zSUdfXfMFokYp53bYb63r3wN3vvV4QhXg6efYXyjxDvzeHJZu88HS5APPjNBBGucdEnuutuDSf6GHk52XsT8GNR0t/AohWcBnYzyXH2uHUsoZ9zfsZcI1PI9sUbcs+Gs/GKVrXaxlYm+oAo5SBAfQAlgBAkpwAQAAAAgAAHDnAAKOUgQPoAJYAQJKcAEAAAAIAABw5wAAcU7trkbuPs4EAt4r3gQHxggHH8IED',hlg:'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAMuEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggFBTbuMU6uEHFO7a1OsggMY7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjMuMTYuMTAwV0GNTGF2ZjYzLjE2LjEwMESJiECXcAAAAAAAFlSua+SuAQAAAAAAAFvXgQFzxYgwdX+Y6VJwLpyBACK1nIN1bmSIgQCGhVZfVlA5g4EBI+ODhB3NZQDgnbCCAQC6gYCagQJVsJBVuoESVbGBCVW7gQlVuYEBVe6BAOwBAAAAAAAAAgAAElTDZ0CAc3OgY8CAZ8iaRaOHRU5DT0RFUkSHjUxhdmY2My4xNi4xMDBzc9pjwItjxYgwdX+Y6VJwLmfIpUWjh0VOQ09ERVJEh5hMYXZjNjMuMjQuMTAwIGxpYnZweC12cDlnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAxLjUwMDAwMDAwMAAfQ7Z1QUvngQCjQRmBAACAkkmDQgAH+AP7ABwSDgwAAACAfyfR/x2VI6D/isqR4D+wAHfI3/XnRsPSdTR9lQtXKs8nEPfTbVEG3ic6DgXsmvhRU6vrhN9IgUnU0fXWpHPRkhquxF6Pq4x3sAVfjRxzKARg4F6+Sy2pZHwUcqd5Hyn+8I3v8S7/w2i2lEQ7Pr7gEd3obo8OIsggn67mEzhherv6eGoz9V0t4bG6yPEMzctb7y8of+C0zFxQQopivxT5SsEWsKu8BSoRwQyKiNzvgvXf1IryBI8Q783kUeXeHRTK8iQtta/P0PF77R9SXJyqWXx1P+UkxXUis8Z+NbQjnH3wetPBPY/P/yMUdVKgzoSsdjonq581ms7MH6ZDVBE5RWOPoKOUgQH0AJYAQJKcAEAAAAIAABw5wACjlIED6ACWAECSnABAAAACAAAcOcAAHFO7a5G7j7OBALeK94EB8YIBx/CBAw=='};
+const HDR_PAT=[[0, 0, 0], [16, 16, 16], [32, 32, 32], [48, 48, 48], [64, 64, 64], [80, 80, 80], [96, 96, 96], [112, 112, 112], [128, 128, 128], [144, 144, 144], [160, 160, 160], [176, 176, 176], [192, 192, 192], [208, 208, 208], [224, 224, 224], [240, 240, 240], [255, 255, 255], [191, 0, 0], [0, 191, 0], [0, 0, 191], [191, 191, 0], [0, 191, 191], [191, 0, 191], [255, 0, 0], [0, 255, 0], [0, 0, 255], [230, 180, 150], [120, 60, 40], [60, 120, 200], [200, 120, 180], [100, 160, 80], [255, 200, 0]];
+const hdrCal={}, hdrCalP={};
+function detectHDR(v){ try{ if(!window.VideoFrame) return null; const f=new VideoFrame(v); const t=f.colorSpace?.transfer; f.close(); return t==='pq'||t==='hlg'?t:null; }catch(e){ return null; } }
+function calibrateHDR(tr){
+  return hdrCalP[tr]||(hdrCalP[tr]=(async()=>{
+    const bin=Uint8Array.from(atob(HDR_CAL[tr]),ch=>ch.charCodeAt(0)), url=URL.createObjectURL(new Blob([bin],{type:'video/webm'}));
+    const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.src=url;
+    const ok=await new Promise(r=>{ v.onloadeddata=()=>r(true); v.onerror=()=>r(false); setTimeout(()=>r(false),6000); });
+    if(!ok){ URL.revokeObjectURL(url); return hdrCal[tr]=null; }
+    const c=document.createElement('canvas'); c.width=256; c.height=128; const g=c.getContext('2d');
+    let d=null;
+    for(const at of [0.6,0.9,0.3]){   // the first decoded frame isn't drawable on every GPU path: seek and wait for it
+      v.currentTime=at; await new Promise(r=>{ v.onseeked=r; setTimeout(r,3000); });
+      g.clearRect(0,0,256,128); g.drawImage(v,0,0); d=g.getImageData(0,0,256,128).data;
+      if(d[(80*256+16)*4]>0) break;   // the white ramp patch must not be black
+      d=null; await new Promise(r=>setTimeout(r,150));
+    }
+    if(!d){ v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); console.warn('HDR calibration: no frame'); return hdrCal[tr]=null; } v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url);
+    const obs=HDR_PAT.map((_,i)=>{ const o=[0,0,0], x0=(i%8)*32+10, y0=Math.floor(i/8)*32+10;
+      for(let y=y0;y<y0+12;y++) for(let x=x0;x<x0+12;x++) for(let k=0;k<3;k++) o[k]+=d[(y*256+x)*4+k]/144;
+      return o; });
+    const cal=fitHDR(obs); hdrCal[tr]=cal; requestRender(); return cal;
+  })());
+}
+function fitHDR(obs){
+  // 1) per-channel curve from the neutral ramp: observed byte → SDR level (1 = white; may exceed 1 for highlights)
+  const NG=17, lut=new Float32Array(256*4);
+  for(let k=0;k<3;k++){
+    const pts=[[0,0]]; let last=0;
+    for(let i=0;i<NG;i++){ const x=obs[i][k], y=HDR_PAT[i][k]/255; if(x>last+0.5){ pts.push([x,y]); last=x; } }
+    for(let x=0;x<256;x++){
+      let j=1; while(j<pts.length-1&&pts[j][0]<x) j++;
+      const [x0,y0]=pts[j-1], [x1,y1]=pts[Math.min(j,pts.length-1)];
+      lut[x*4+k]=x1>x0?y0+(y1-y0)*(x-x0)/(x1-x0):y1;   // beyond the white patch the last segment extends (highlights > 1)
+    }
+  }
+  for(let x=0;x<256;x++) lut[x*4+3]=1;
+  // 2) 3×3 matrix in linear light (undoes gamut squeeze / desaturation), least squares over all patches
+  const L=a=>a.map(v=>Math.pow(Math.max(0,v),2.4));
+  const A=[[0,0,0],[0,0,0],[0,0,0]], B=[[0,0,0],[0,0,0],[0,0,0]];
+  obs.forEach((o,i)=>{ const l=L([0,1,2].map(k=>lut[Math.round(clamp(o[k],0,255))*4+k])), t=L(HDR_PAT[i].map(v=>v/255));
+    for(let r=0;r<3;r++) for(let c=0;c<3;c++){ A[r][c]+=t[r]*l[c]; B[r][c]+=l[r]*l[c]; } });
+  const inv=m=>{ const [a,b,c]=m[0],[d,e,f]=m[1],[g,h,i]=m[2], det=a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g);
+    if(Math.abs(det)<1e-12) return null;
+    return [[(e*i-f*h)/det,(c*h-b*i)/det,(b*f-c*e)/det],[(f*g-d*i)/det,(a*i-c*g)/det,(c*d-a*f)/det],[(d*h-e*g)/det,(b*g-a*h)/det,(a*e-b*d)/det]]; };
+  const Bi=inv(B); let M=[[1,0,0],[0,1,0],[0,0,1]];
+  if(Bi){ M=[0,1,2].map(r=>[0,1,2].map(c=>A[r][0]*Bi[0][c]+A[r][1]*Bi[1][c]+A[r][2]*Bi[2][c]));
+    M=M.map(row=>{ const sm=row[0]+row[1]+row[2]; return sm>0.2?row.map(v=>v/sm):[0,1,2].map(()=>1/3); }); }  // keep grays gray
+  return {lut, M};
+}
+// GPU pass: video → 2D scratch (same path as the calibration) → shader → GL canvas
+const HG={};
+function hdrGL(){
+  if(HG.gl!==undefined) return HG.gl;
+  const cvs=document.createElement('canvas'), gl=cvs.getContext('webgl2',{premultipliedAlpha:false,preserveDrawingBuffer:true,antialias:false});
+  HG.gl=gl||null; if(!gl) return null; HG.cv=cvs; HG.scr=document.createElement('canvas'); HG.sg=HG.scr.getContext('2d');
+  const sh=(t,src)=>{ const o=gl.createShader(t); gl.shaderSource(o,src); gl.compileShader(o); if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(o)); return o; };
+  const pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,`#version 300 es
+in vec2 p; out vec2 uv; void main(){ uv=vec2(p.x*.5+.5,.5-p.y*.5); gl_Position=vec4(p,0,1); }`));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float; uniform sampler2D img; uniform sampler2D lut; uniform mat3 M; uniform float ex; in vec2 uv; out vec4 o;
+float roll(float y){ return y<=.92?y:.92+.08*(1.-exp(-(y-.92)/.08)); }
+void main(){ vec4 c=texture(img,uv); ivec3 i=ivec3(c.rgb*255.+.5);
+  vec3 v=vec3(texelFetch(lut,ivec2(i.r,0),0).r,texelFetch(lut,ivec2(i.g,0),0).g,texelFetch(lut,ivec2(i.b,0),0).b);
+  vec3 l=M*pow(max(v,0.),vec3(2.4))*ex; vec3 e=pow(max(l,0.),vec3(1./2.4));
+  float mx=max(max(e.r,e.g),e.b); if(mx>.92) e*=roll(mx)/mx;
+  o=vec4(clamp(e,0.,1.),1); }`));
+  gl.linkProgram(pr); gl.useProgram(pr); HG.pr=pr;
+  const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(pr,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  HG.img=gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,HG.img);
+  for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
+  gl.uniform1i(gl.getUniformLocation(pr,'img'),0); gl.uniform1i(gl.getUniformLocation(pr,'lut'),1);
+  HG.uM=gl.getUniformLocation(pr,'M'); HG.uEx=gl.getUniformLocation(pr,'ex');
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+  return gl;
+}
+// returns a canvas with the corrected frame, or null to draw the source as is
+function hdrFix(src,m,w,h){
+  if(!m.hdr||m.tone==='off') return null;
+  const cal=hdrCal[m.hdr]; if(cal===undefined){ calibrateHDR(m.hdr); return null; } if(!cal) return null;
+  const gl=hdrGL(); if(!gl) return null;
+  w=Math.max(1,Math.round(w)); h=Math.max(1,Math.round(h));
+  if(HG.scr.width!==w||HG.scr.height!==h){ HG.scr.width=w; HG.scr.height=h; }
+  HG.sg.drawImage(src,0,0,w,h);
+  if(HG.cv.width!==w||HG.cv.height!==h){ HG.cv.width=w; HG.cv.height=h; }
+  if(!cal.tex){ cal.tex=gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,cal.tex);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,256,1,0,gl.RGBA,gl.FLOAT,cal.lut); }
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,cal.tex);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,HG.img);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,HG.scr);
+  gl.uniformMatrix3fv(HG.uM,false,new Float32Array([0,1,2].flatMap(c=>[0,1,2].map(r=>cal.M[r][c]))));
+  gl.uniform1f(HG.uEx,Math.pow(2,m.ex||0));
+  gl.viewport(0,0,w,h); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  return HG.cv;
+}
+
 /* ============================ media import ============================ */
 function kindOf(file){
   if(file.type.startsWith('video/')) return 'video';
@@ -615,12 +719,14 @@ function attachMedia(m, blob){
 async function makeThumbs(m,R){
   const v=document.createElement('video'); v.muted=true; v.src=R.url; v.preload='auto';
   await new Promise(r=>{ v.onloadeddata=r; v.onerror=r; });
+  const hdr=detectHDR(v); if(hdr!==(m.hdr||null)){ m.hdr=hdr||undefined; renderBin(); if(selClip()?.media===m.id) renderInspector(); }
+  if(hdr) await calibrateHDR(hdr);
   const n=clamp(Math.ceil(m.dur/4),1,24), th=72, tw=Math.round(th*(m.w/m.h||16/9));
   const c=document.createElement('canvas'); c.width=tw; c.height=th; const x=c.getContext('2d');
   for(let i=0;i<n;i++){
     const t=Math.min(m.dur-0.05,(i+0.5)*m.dur/n);
     await new Promise(r=>{ v.onseeked=r; v.currentTime=t; setTimeout(r,1500); });
-    x.drawImage(v,0,0,tw,th);
+    x.drawImage(hdrFix(v,m,tw,th)||v,0,0,tw,th);
     const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.6)); R.thumbs[i]=b?URL.createObjectURL(b):c.toDataURL('image/jpeg',.6);
     if(i===0) renderBin();
   }
@@ -1023,6 +1129,7 @@ function drawClip(g,c,t){
     else if(c.type==='video'){ const e=assigned.get(c.id); if(e&&e.el.readyState>=2) src=e.el; }
     const k=c.fit==='cover'?Math.max(P.w/m.w,P.h/m.h):c.fit==='none'?1:Math.min(P.w/m.w,P.h/m.h);
     const w=m.w*k, h=m.h*k;
+    if(src&&c.type==='video'&&m.hdr){ const f=hdrFix(src,m,Math.min(m.w,w*Math.abs(sc)*RS+2),Math.min(m.h,h*Math.abs(sc)*RS+2)); if(f) src=f; }
     if(src) gg.drawImage(src,-w/2,-h/2,w,h);
     return {x0:-w/2,y0:-h/2,x1:w/2,y1:h/2};
   };
@@ -1585,7 +1692,7 @@ function renderBin(){
     const col=m.kind==='video'?'var(--c-video)':m.kind==='image'?'var(--c-image)':'var(--c-audio)';
     return `<div class="mitem${R.missing?' missing':''}" draggable="true" data-media="${m.id}" title="${esc(m.name)}${R.missing?' — 파일을 다시 가져와 주세요':''}\n더블클릭: 메인 트랙(V0)의 플레이헤드와 가까운 지점에 끼워 넣기">
       <div class="th" style="${th?`background-image:url(${th})`:''}">${th?'':m.kind==='audio'?ICON.music:ICON.film}</div>
-      <span class="kind" style="background:${col}">${({video:'영상',image:'이미지',audio:'음원'})[m.kind]}</span>
+      <span class="kind" style="background:${col}">${({video:'영상',image:'이미지',audio:'음원'})[m.kind]}${m.hdr?' · HDR':''}</span>
       <button class="del" data-del="${m.id}" title="삭제">${ICON.x}</button>
       <div class="nm">${esc(m.name)}</div><div class="meta">${m.kind==='image'?`${m.w}×${m.h}`:fmtDur(m.dur)}${m.w&&m.kind==='video'?` · ${m.h}p`:''}</div></div>`;
   }).join('');
@@ -1666,6 +1773,13 @@ function renderInspector(){
     <div class="row"><label>들어올 때</label><select class="grow" id="tinT">${transOpts(c.tin.type)}</select><input class="num" type="number" id="tinD" min="0.05" step="0.05" value="${c.tin.dur}" title="길이(초)"></div>
     <div class="row"><label>나갈 때</label><select class="grow" id="toutT">${transOpts(c.tout.type)}</select><input class="num" type="number" id="toutD" min="0.05" step="0.05" value="${c.tout.dur}" title="길이(초)"></div>
     <div class="hint">두 클립을 다른 트랙에 겹쳐 놓고 위쪽 클립에 페이드/가우시안을 주면 크로스 디졸브가 돼요. 소리도 같이 페이드돼요.</div></div>`;
+  const hm=c.type==='video'&&P.media.find(m=>m.id===c.media);
+  if(hm&&hm.hdr){
+    h+=`<div class="sect"><h5>HDR 색 보정<span class="sp"></span><span class="hint">${hm.hdr==='pq'?'HDR10 (PQ)':'HLG'}</span></h5>
+      <div class="row"><label>보정</label><div class="seg" id="hdrMode"><button data-v="auto" class="${hm.tone!=='off'?'on':''}">일반 색으로</button><button data-v="off" class="${hm.tone==='off'?'on':''}">끄기 (원본 그대로)</button></div></div>
+      <div class="row"><label>밝기</label><input type="range" id="hdrEx" min="-2" max="2" step="0.1" value="${hm.ex||0}" class="grow"${hm.tone==='off'?' disabled':''}><span class="hint" id="hdrExV" style="width:40px">${(hm.ex||0)>0?'+':''}${(hm.ex||0).toFixed(1)}</span></div>
+      <div class="hint">HDR 영상은 브라우저가 허옇게(또는 어둡게) 그려서, 이 컴퓨터에서 어떻게 틀어지는지 재서 일반 영상 색으로 되돌려요. 이 파일로 만든 클립 전체에 적용돼요.</div></div>`;
+  }
   if(c.type==='video'||c.type==='audio'){
     h+=`<div class="sect"><h5>오디오</h5><div class="row"><label>볼륨</label><input type="range" id="volR" min="0" max="200" step="1" value="${c.vol}"><input class="num" type="number" id="volN" min="0" max="200" value="${c.vol}"></div></div>`;
   }
@@ -1698,6 +1812,10 @@ function bindClipPanel(c){
   const tr=()=>{ c.tin={type:$('#tinT').value,dur:Math.max(.05,+$('#tinD').value||.5)}; c.tout={type:$('#toutT').value,dur:Math.max(.05,+$('#toutD').value||.5)}; changed(); S.dirtyTL=true; renderTimeline(); };
   ['#tinT','#tinD','#toutT','#toutD'].forEach(s=>$(s).onchange=tr);
   if($('#volR')){ const sv=v=>{ c.vol=clamp(+v,0,200); $('#volR').value=c.vol; $('#volN').value=c.vol; changed(); S.dirtyTL=true; renderTimeline(); }; $('#volR').oninput=e=>sv(e.target.value); $('#volN').onchange=e=>sv(e.target.value); }
+  if($('#hdrMode')){ const hm=P.media.find(m=>m.id===c.media), R=M.get(hm.id); let tm=0;
+    const rethumb=()=>{ clearTimeout(tm); tm=setTimeout(()=>R&&!R.missing&&makeThumbs(hm,R),400); };
+    $('#hdrMode').onclick=e=>{ const v=e.target.closest('button')?.dataset.v; if(!v) return; hm.tone=v==='off'?'off':undefined; changed(); renderInspector(); requestRender(); rethumb(); };
+    $('#hdrEx').oninput=e=>{ hm.ex=+e.target.value; $('#hdrExV').textContent=(hm.ex>0?'+':'')+hm.ex.toFixed(1); changed(); requestRender(); rethumb(); }; }
   $('#tStart').onchange=e=>{ c.start=Math.max(0,+e.target.value); resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); };
   $('#tDur').onchange=e=>{ const sn=mainSnap(); c.dur=clamp(+e.target.value,1/P.fps,maxDurFor(c)); if(isMainTrack(c.track)) fixCollisions(mainApply(sn)); resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); };
   $('#iSplit').onclick=splitAtPlayhead; $('#iDup').onclick=duplicateSel; $('#iDel').onclick=()=>deleteSel(false); bindStyleRow();
