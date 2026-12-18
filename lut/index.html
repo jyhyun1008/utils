@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>LUT 보정</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#121214">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LUT 보정">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  @font-face {
+    font-family: 'NoonnuBasicGothic';
+    src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noon-2410@1.0/NoonnuBasicGothicRegular.woff2') format('woff2');
+    font-weight: normal;
+    font-display: swap;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #121214;
+    --panel: #1b1b1f;
+    --line: #2a2a30;
+    --text: #ececf1;
+    --sub: #8b8b96;
+    --accent: #f2c14e;
+  }
+  html, body { height: 100%; background: var(--bg); color: var(--text); overscroll-behavior: none; }
+  body {
+    font-family: 'NoonnuBasicGothic', system-ui, -apple-system, sans-serif;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+  #app {
+    height: 100dvh;
+    display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 52px; padding: 0 12px; flex-shrink: 0;
+  }
+  header .title { font-size: 15px; font-weight: 700; letter-spacing: -.2px; }
+  .hbtn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 34px; padding: 0 12px; border-radius: 17px;
+    font-size: 14px; background: var(--panel); border: 1px solid var(--line);
+  }
+  .hbtn svg { width: 16px; height: 16px; }
+  .hbtn.primary { background: var(--accent); color: #1a1406; border-color: transparent; font-weight: 700; }
+  .hbtn:disabled { opacity: .35; cursor: default; }
+
+  #stage {
+    flex: 1; min-height: 0; position: relative;
+    display: flex; align-items: center; justify-content: center;
+    padding: 8px 12px; touch-action: none;
+  }
+  #view { max-width: 100%; max-height: 100%; display: block; border-radius: 4px; }
+  #view[hidden] { display: none; }
+  #empty { text-align: center; color: var(--sub); font-size: 14px; line-height: 1.6; }
+  #empty svg { width: 44px; height: 44px; margin-bottom: 12px; opacity: .6; }
+  #empty .hbtn { margin-top: 18px; }
+  #badge {
+    position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    padding: 5px 12px; border-radius: 12px; font-size: 12px;
+    opacity: 0; transition: opacity .15s; pointer-events: none;
+  }
+  #badge.show { opacity: 1; }
+  #hint { position: absolute; bottom: 12px; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--sub); pointer-events: none; }
+
+  .panel {
+    flex-shrink: 0; background: var(--panel); border-top: 1px solid var(--line);
+    padding: 14px 0 calc(12px + env(safe-area-inset-bottom));
+  }
+  .strength { display: flex; align-items: center; gap: 14px; padding: 0 18px 14px; }
+  .strength label { font-size: 13px; color: var(--sub); flex-shrink: 0; }
+  .strength output { width: 32px; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+  input[type=range] {
+    -webkit-appearance: none; appearance: none; flex: 1; height: 28px; background: transparent;
+    --p: 100%;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) var(--p), #3a3a42 var(--p));
+  }
+  input[type=range]::-moz-range-track {
+    height: 4px; border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) var(--p), #3a3a42 var(--p));
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; margin-top: -9px;
+    background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5);
+  }
+  input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; border: 0; background: #fff; }
+  input[type=range]:disabled { opacity: .35; }
+
+  .luts {
+    display: flex; gap: 10px; overflow-x: auto; padding: 2px 18px 4px;
+    scrollbar-width: none; scroll-snap-type: x proximity;
+  }
+  .luts::-webkit-scrollbar { display: none; }
+  .lut {
+    flex-shrink: 0; width: 72px; position: relative; scroll-snap-align: start;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .lut .thumb {
+    width: 72px; height: 72px; border-radius: 10px; overflow: hidden;
+    border: 2px solid transparent; background: #26262c; display: grid; place-items: center;
+  }
+  .lut canvas { width: 100%; height: 100%; display: block; }
+  .lut .name {
+    font-size: 11px; color: var(--sub); max-width: 72px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .lut.active .thumb { border-color: var(--accent); }
+  .lut.active .name { color: var(--text); }
+  .lut .del {
+    position: absolute; top: -5px; right: -5px; width: 22px; height: 22px; border-radius: 50%;
+    background: #3a3a42; color: #fff; font-size: 13px; line-height: 22px; text-align: center;
+    display: none;
+  }
+  .lut.active .del { display: block; }
+  .lut.add .thumb { border: 1.5px dashed #44444c; color: var(--sub); }
+  .lut.add svg { width: 24px; height: 24px; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: calc(190px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(8px);
+    background: #2c2c33; color: var(--text); font-size: 13px; padding: 9px 16px; border-radius: 10px;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: 86vw; text-align: center;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #busy {
+    position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none;
+    align-items: center; justify-content: center; z-index: 10; font-size: 14px; flex-direction: column; gap: 14px;
+  }
+  #busy.show { display: flex; }
+  .spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #555; border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .drop #stage { outline: 2px dashed var(--accent); outline-offset: -8px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <button class="hbtn" id="openBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>
+      사진
+    </button>
+    <span class="title">LUT 보정</span>
+    <button class="hbtn primary" id="saveBtn" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></svg>
+      저장
+    </button>
+  </header>
+
+  <main id="stage">
+    <canvas id="view" hidden></canvas>
+    <div id="empty">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>
+      <div>사진을 불러와 LUT를 적용해 보세요<br>.cube 파일이나 이미지 LUT를 추가할 수 있어요</div>
+      <button class="hbtn primary" id="emptyOpen">사진 선택</button>
+    </div>
+    <div id="badge">원본</div>
+    <div id="hint" hidden>사진을 누르고 있으면 원본과 비교할 수 있어요</div>
+  </main>
+
+  <section class="panel">
+    <div class="strength">
+      <label for="strength">강도</label>
+      <input type="range" id="strength" min="0" max="100" step="1" value="100">
+      <output id="strengthVal">100</output>
+    </div>
+    <div class="luts" id="lutList"></div>
+  </section>
+</div>
+
+<input type="file" id="photoInput" accept="image/*" hidden>
+<input type="file" id="lutInput" multiple hidden>
+<div id="toast"></div>
+<div id="busy"><div class="spin"></div><div id="busyText">처리 중…</div></div>
+
+<script>
+(() => {
+'use strict';
+
+const $ = (s) => document.querySelector(s);
+const view = $('#view');
+const strengthEl = $('#strength');
+const strengthVal = $('#strengthVal');
+const lutList = $('#lutList');
+
+const PRESETS = [
+  { id: 'preset-vivid', name: '비비드', url: 'presets/vivid.png' },
+  { id: 'preset-soft-fade', name: '소프트 페이드', url: 'presets/soft-fade.png' },
+];
+const THUMB = 144;          // thumbnail render size (px)
+const PREVIEW_MAX = 2048;   // longest edge of on-screen preview
+const EXPORT_MAX_AREA = 16_000_000; // stay under iOS canvas memory limits
+const MAX_LUT_N = 96;       // larger LUTs are resampled down to 64
+
+/* ---------------- UI helpers ---------------- */
+let toastTimer;
+function toast(msg, ms = 2200) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+function busy(on, text = '처리 중…') {
+  $('#busyText').textContent = text;
+  $('#busy').classList.toggle('show', on);
+}
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+/* ---------------- WebGL ---------------- */
+const gl = view.getContext('webgl2', { premultipliedAlpha: false, antialias: false, alpha: false });
+if (!gl) {
+  $('#empty').innerHTML = '이 브라우저는 WebGL2를 지원하지 않아요.<br>최신 Safari / Chrome에서 열어 주세요.';
+  return;
+}
+const MAX_TEX = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
+
+const VS = `#version 300 es
+in vec2 aPos;
+uniform float uFlip;
+out vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  if (uFlip > 0.5) vUv.y = 1.0 - vUv.y;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+const FS = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+uniform sampler2D uImg;
+uniform sampler3D uLut;
+uniform float uStrength;
+uniform float uN;
+uniform vec3 uMin;
+uniform vec3 uMax;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec4 c = texture(uImg, vUv);
+  if (uStrength <= 0.0) { outColor = c; return; }
+  vec3 x = clamp((c.rgb - uMin) / (uMax - uMin), 0.0, 1.0);
+  vec3 uvw = x * ((uN - 1.0) / uN) + 0.5 / uN;
+  vec3 g = clamp(texture(uLut, uvw).rgb, 0.0, 1.0);
+  outColor = vec4(mix(c.rgb, g, uStrength), 1.0);
+}`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const U = {};
+['uFlip', 'uImg', 'uLut', 'uStrength', 'uN', 'uMin', 'uMax'].forEach((n) => (U[n] = gl.getUniformLocation(prog, n)));
+gl.uniform1i(U.uImg, 0);
+gl.uniform1i(U.uLut, 1);
+
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+const vbo = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, 'aPos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+function texParams(target) {
+  gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (target === gl.TEXTURE_3D) gl.texParameteri(target, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+}
+function makeTex2D(source) {
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  texParams(gl.TEXTURE_2D);
+  return t;
+}
+function makeTex3D(N, data) {
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_3D, t);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, N, N, N, 0, gl.RGBA, gl.FLOAT, data);
+  texParams(gl.TEXTURE_3D);
+  return t;
+}
+const identityLut = makeTex3D(2, new Float32Array([
+  0,0,0,1, 1,0,0,1, 0,1,0,1, 1,1,0,1,
+  0,0,1,1, 1,0,1,1, 0,1,1,1, 1,1,1,1,
+]));
+
+function draw(srcTex, lut, strength, w, h, flip) {
+  gl.viewport(0, 0, w, h);
+  gl.useProgram(prog);
+  gl.bindVertexArray(vao);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_3D, lut ? lut.tex : identityLut);
+  gl.uniform1f(U.uFlip, flip ? 1 : 0);
+  gl.uniform1f(U.uStrength, lut ? strength : 0);
+  gl.uniform1f(U.uN, lut ? lut.N : 2);
+  gl.uniform3fv(U.uMin, lut ? lut.min : [0, 0, 0]);
+  gl.uniform3fv(U.uMax, lut ? lut.max : [1, 1, 1]);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// Render offscreen and read back, top row first.
+function renderPixels(srcTex, lut, strength, w, h) {
+  const tex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  draw(srcTex, lut, strength, w, h, true);
+  const px = new Uint8Array(w * h * 4);
+  gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(fb);
+  gl.deleteTexture(tex);
+  return new Uint8ClampedArray(px.buffer);
+}
+
+/* ---------------- LUT parsing ---------------- */
+function resampleLut(data, N, M) {
+  const out = new Float32Array(M * M * M * 4);
+  const idx = (i) => Math.round((i * (N - 1)) / (M - 1));
+  for (let b = 0; b < M; b++) for (let g = 0; g < M; g++) for (let r = 0; r < M; r++) {
+    const s = (idx(r) + idx(g) * N + idx(b) * N * N) * 4;
+    const d = (r + g * M + b * M * M) * 4;
+    out[d] = data[s]; out[d + 1] = data[s + 1]; out[d + 2] = data[s + 2]; out[d + 3] = 1;
+  }
+  return out;
+}
+
+function parseCube(text) {
+  let N = 0, min = [0, 0, 0], max = [1, 1, 1], data = null, i = 0;
+  const lines = text.split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line[0] === '#') continue;
+    const c = line.charCodeAt(0);
+    if ((c >= 48 && c <= 57) || c === 45 || c === 43 || c === 46) {
+      if (!data) throw new Error('LUT_3D_SIZE가 없어요');
+      const p = line.split(/\s+/);
+      if (i >= N * N * N) break;
+      const o = i * 4;
+      data[o] = +p[0]; data[o + 1] = +p[1]; data[o + 2] = +p[2]; data[o + 3] = 1;
+      i++;
+      continue;
+    }
+    const [key, ...rest] = line.split(/\s+/);
+    const k = key.toUpperCase();
+    if (k === 'LUT_3D_SIZE') { N = parseInt(rest[0], 10); data = new Float32Array(N * N * N * 4); }
+    else if (k === 'LUT_1D_SIZE') throw new Error('1D LUT는 지원하지 않아요 (3D LUT만 가능)');
+    else if (k === 'DOMAIN_MIN') min = rest.slice(0, 3).map(Number);
+    else if (k === 'DOMAIN_MAX') max = rest.slice(0, 3).map(Number);
+  }
+  if (!N || N < 2) throw new Error('올바른 .cube 파일이 아니에요');
+  if (i !== N * N * N) throw new Error(`데이터 개수가 맞지 않아요 (${i}/${N * N * N})`);
+  if (N > MAX_LUT_N) { data = resampleLut(data, N, 64); N = 64; }
+  return { N, data, min, max };
+}
+
+async function decodeImage(blob) {
+  try {
+    return await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  } catch {
+    const url = URL.createObjectURL(blob);
+    try { const img = new Image(); img.src = url; await img.decode(); return img; }
+    finally { URL.revokeObjectURL(url); }
+  }
+}
+
+// Supports: square tile grid (e.g. 512×512 = 8×8 tiles of 64), HALD, horizontal and vertical strips.
+async function parseImageLut(blob) {
+  const img = await decodeImage(blob);
+  const w = img.width, h = img.height;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const px = ctx.getImageData(0, 0, w, h).data;
+  c.width = 0;
+  if (img.close) img.close();
+
+  const layouts = [];
+  if (w === h) {
+    const N = Math.round(Math.pow(w, 2 / 3));
+    const s = Math.round(Math.sqrt(N));
+    if (s * s === N && N * s === w) {
+      layouts.push({ N, f: (r, g, b) => ((Math.floor(b / s) * N + g) * w + (b % s) * N + r) });   // tiles
+      layouts.push({ N, f: (r, g, b) => r + g * N + b * N * N });                                // HALD
+    }
+  }
+  if (w === h * h) layouts.push({ N: h, f: (r, g, b) => g * w + b * h + r });
+  if (h === w * w) layouts.push({ N: w, f: (r, g, b) => (b * w + g) * w + r });
+  if (!layouts.length) throw new Error(`이미지 LUT 크기(${w}×${h})를 인식하지 못했어요`);
+
+  // Pick the layout whose neighbouring cells are smoothest.
+  let best = layouts[0];
+  if (layouts.length > 1) {
+    let bestScore = Infinity;
+    for (const L of layouts) {
+      const N = L.N, step = Math.max(1, Math.floor(N / 12));
+      let score = 0;
+      for (let b = 0; b < N - 1; b += step) for (let g = 0; g < N - 1; g += step) for (let r = 0; r < N; r += step) {
+        const a = L.f(r, g, b) * 4, dg = L.f(r, g + 1, b) * 4, db = L.f(r, g, b + 1) * 4;
+        for (let k = 0; k < 3; k++) score += Math.abs(px[a + k] - px[dg + k]) + Math.abs(px[a + k] - px[db + k]);
+      }
+      if (score < bestScore) { bestScore = score; best = L; }
+    }
+  }
+
+  const N = best.N;
+  // Some exporters (e.g. game engines) store green bottom-up.
+  const flipG = px[best.f(0, 0, 0) * 4 + 1] > px[best.f(0, N - 1, 0) * 4 + 1];
+  const M = N > MAX_LUT_N ? 64 : N;
+  const idx = (i) => (M === N ? i : Math.round((i * (N - 1)) / (M - 1)));
+  const data = new Float32Array(M * M * M * 4);
+  for (let b = 0; b < M; b++) for (let g = 0; g < M; g++) for (let r = 0; r < M; r++) {
+    const sg = idx(g);
+    const s = best.f(idx(r), flipG ? N - 1 - sg : sg, idx(b)) * 4;
+    const d = (r + g * M + b * M * M) * 4;
+    data[d] = px[s] / 255; data[d + 1] = px[s + 1] / 255; data[d + 2] = px[s + 2] / 255; data[d + 3] = 1;
+  }
+  return { N: M, data, min: [0, 0, 0], max: [1, 1, 1] };
+}
+
+function isCubeFile(file) { return /\.cube$/i.test(file.name); }
+function isImageFile(file) { return /^image\//.test(file.type) || /\.(png|jpe?g|webp|tiff?|bmp|gif)$/i.test(file.name); }
+
+/* ---------------- Storage (IndexedDB) ---------------- */
+const dbReady = new Promise((resolve) => {
+  if (!('indexedDB' in window)) return resolve(null);
+  const req = indexedDB.open('lut-app', 1);
+  req.onupgradeneeded = () => req.result.createObjectStore('luts', { keyPath: 'id' });
+  req.onsuccess = () => resolve(req.result);
+  req.onerror = () => resolve(null);
+});
+async function dbOp(mode, fn) {
+  const db = await dbReady;
+  if (!db) return null;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('luts', mode);
+    const req = fn(tx.objectStore('luts'));
+    tx.oncomplete = () => resolve(req && req.result);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+const dbAll = () => dbOp('readonly', (s) => s.getAll());
+const dbPut = (rec) => dbOp('readwrite', (s) => s.put(rec));
+const dbDel = (id) => dbOp('readwrite', (s) => s.delete(id));
+
+const settings = (() => {
+  try { return JSON.parse(localStorage.getItem('lut-settings')) || {}; } catch { return {}; }
+})();
+function saveSettings() {
+  try { localStorage.setItem('lut-settings', JSON.stringify({ lutId: state.lutId, strength: state.strength })); } catch {}
+}
+
+/* ---------------- State ---------------- */
+const state = {
+  luts: [],          // { id, name, custom, lut: {N, tex, min, max}, el, canvas }
+  lutId: settings.lutId || 'preset-vivid',
+  strength: settings.strength ?? 100,
+  img: null, imgUrl: null, fileName: 'photo',
+  previewTex: null, pw: 0, ph: 0,
+  thumbTex: null,
+  showOriginal: false,
+};
+
+function currentLut() {
+  const item = state.luts.find((l) => l.id === state.lutId);
+  return item ? item.lut : null;
+}
+
+let rafPending = false;
+function requestRender() {
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; renderMain(); });
+}
+function renderMain() {
+  if (!state.previewTex) return;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  draw(state.previewTex, state.showOriginal ? null : currentLut(), state.strength / 100, state.pw, state.ph, false);
+}
+
+/* ---------------- LUT list ---------------- */
+function lutItemEl(item) {
+  const b = document.createElement('button');
+  b.className = 'lut';
+  b.dataset.id = item.id;
+  const thumb = document.createElement('div');
+  thumb.className = 'thumb';
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = THUMB;
+  thumb.appendChild(cv);
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = item.name;
+  b.append(thumb, name);
+  if (item.custom) {
+    const del = document.createElement('span');
+    del.className = 'del'; del.textContent = '✕'; del.setAttribute('aria-label', '삭제');
+    del.addEventListener('click', (e) => { e.stopPropagation(); removeLut(item.id); });
+    b.appendChild(del);
+  }
+  b.addEventListener('click', () => selectLut(item.id));
+  item.el = b; item.canvas = cv;
+  return b;
+}
+
+const addBtn = (() => {
+  const b = document.createElement('button');
+  b.className = 'lut add';
+  b.innerHTML = '<div class="thumb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div><span class="name">LUT 추가</span>';
+  b.addEventListener('click', () => $('#lutInput').click());
+  return b;
+})();
+
+function rebuildList() {
+  lutList.innerHTML = '';
+  state.luts.forEach((item) => lutList.appendChild(item.el || lutItemEl(item)));
+  lutList.appendChild(addBtn);
+  markActive();
+  renderThumbs();
+}
+function markActive() {
+  state.luts.forEach((l) => l.el && l.el.classList.toggle('active', l.id === state.lutId));
+  strengthEl.disabled = state.lutId === 'none';
+}
+function selectLut(id) {
+  state.lutId = id;
+  markActive();
+  saveSettings();
+  requestRender();
+}
+
+async function removeLut(id) {
+  const item = state.luts.find((l) => l.id === id);
+  if (!item || !confirm(`'${item.name}' LUT를 삭제할까요?`)) return;
+  await dbDel(id);
+  if (item.lut) gl.deleteTexture(item.lut.tex);
+  item.el.remove();
+  state.luts = state.luts.filter((l) => l.id !== id);
+  if (state.lutId === id) selectLut('none');
+}
+
+function registerLut(id, name, parsed, custom) {
+  const lut = { N: parsed.N, min: parsed.min, max: parsed.max, tex: makeTex3D(parsed.N, parsed.data) };
+  return { id, name, custom, lut };
+}
+
+async function addLutFiles(files) {
+  let added = null;
+  for (const file of files) {
+    try {
+      let parsed, rec;
+      const id = 'u-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const name = file.name.replace(/\.[^.]+$/, '') || 'LUT';
+      if (isCubeFile(file)) {
+        const text = await file.text();
+        parsed = parseCube(text);
+        rec = { id, name, kind: 'cube', text, created: Date.now() };
+      } else if (isImageFile(file)) {
+        const buf = await file.arrayBuffer();
+        parsed = await parseImageLut(new Blob([buf], { type: file.type || 'image/png' }));
+        rec = { id, name, kind: 'image', buf, type: file.type || 'image/png', created: Date.now() };
+      } else {
+        throw new Error('.cube 또는 이미지 파일만 가능해요');
+      }
+      const item = registerLut(id, name, parsed, true);
+      state.luts.push(item);
+      try { await dbPut(rec); } catch { toast('저장 공간에 보관하지 못했어요 (이번 세션에서만 사용)'); }
+      added = item;
+    } catch (err) {
+      toast(`${file.name}: ${err.message}`, 3200);
+    }
+  }
+  if (added) {
+    rebuildList();
+    selectLut(added.id);
+    added.el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    toast(`'${added.name}' LUT를 추가했어요`);
+  }
+}
+
+async function loadSavedLuts() {
+  let recs = [];
+  try { recs = (await dbAll()) || []; } catch {}
+  recs.sort((a, b) => a.created - b.created);
+  for (const rec of recs) {
+    try {
+      const parsed = rec.kind === 'cube'
+        ? parseCube(rec.text)
+        : await parseImageLut(new Blob([rec.buf], { type: rec.type }));
+      state.luts.push(registerLut(rec.id, rec.name, parsed, true));
+    } catch (err) { console.warn('LUT load failed', rec.name, err); }
+  }
+}
+
+/* ---------------- Thumbnails ---------------- */
+function buildThumbSource() {
+  const c = document.createElement('canvas');
+  c.width = c.height = THUMB;
+  const ctx = c.getContext('2d');
+  if (state.img) {
+    const iw = state.img.naturalWidth, ih = state.img.naturalHeight, s = Math.min(iw, ih);
+    ctx.drawImage(state.img, (iw - s) / 2, (ih - s) / 2, s, s, 0, 0, THUMB, THUMB);
+  } else {
+    const hue = ctx.createLinearGradient(0, 0, THUMB, 0);
+    for (let i = 0; i <= 6; i++) hue.addColorStop(i / 6, `hsl(${i * 60},85%,50%)`);
+    ctx.fillStyle = hue; ctx.fillRect(0, 0, THUMB, THUMB);
+    const tone = ctx.createLinearGradient(0, 0, 0, THUMB);
+    tone.addColorStop(0, 'rgba(255,255,255,.95)'); tone.addColorStop(.45, 'rgba(255,255,255,0)');
+    tone.addColorStop(.55, 'rgba(0,0,0,0)'); tone.addColorStop(1, 'rgba(0,0,0,.95)');
+    ctx.fillStyle = tone; ctx.fillRect(0, 0, THUMB, THUMB);
+  }
+  if (state.thumbTex) gl.deleteTexture(state.thumbTex);
+  state.thumbTex = makeTex2D(c);
+}
+function renderThumbs() {
+  if (!state.thumbTex) buildThumbSource();
+  for (const item of state.luts) {
+    const px = renderPixels(state.thumbTex, item.lut, 1, THUMB, THUMB);
+    item.canvas.getContext('2d').putImageData(new ImageData(px, THUMB, THUMB), 0, 0);
+  }
+  renderMain();
+}
+
+/* ---------------- Photo ---------------- */
+function fitSize(w, h, maxSide, maxArea = Infinity) {
+  let s = Math.min(1, maxSide / Math.max(w, h));
+  if (w * h * s * s > maxArea) s = Math.sqrt(maxArea / (w * h));
+  return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
+}
+
+async function loadPhoto(file) {
+  busy(true, '사진 불러오는 중…');
+  try {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    if (state.imgUrl) URL.revokeObjectURL(state.imgUrl);
+    state.img = img; state.imgUrl = url;
+    state.fileName = (file.name || 'photo').replace(/\.[^.]+$/, '');
+
+    const { w, h } = fitSize(img.naturalWidth, img.naturalHeight, Math.min(PREVIEW_MAX, MAX_TEX));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    c.getContext('2d').drawImage(img, 0, 0, w, h);
+    if (state.previewTex) gl.deleteTexture(state.previewTex);
+    state.previewTex = makeTex2D(c);
+    state.pw = w; state.ph = h;
+    view.width = w; view.height = h;
+    view.hidden = false;
+    $('#empty').hidden = true;
+    $('#hint').hidden = false;
+    $('#saveBtn').disabled = false;
+    buildThumbSource();
+    renderThumbs();
+  } catch (err) {
+    console.error(err);
+    toast('사진을 열지 못했어요');
+  } finally {
+    busy(false);
+  }
+}
+
+async function exportPhoto() {
+  if (!state.img) return;
+  busy(true, '고해상도로 저장하는 중…');
+  await nextFrame();
+  try {
+    const img = state.img;
+    const { w, h } = fitSize(img.naturalWidth, img.naturalHeight, MAX_TEX, EXPORT_MAX_AREA);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    const tex = makeTex2D(c);
+    const lut = state.lutId === 'none' ? null : currentLut();
+    const px = renderPixels(tex, lut, state.strength / 100, w, h);
+    gl.deleteTexture(tex);
+    ctx.putImageData(new ImageData(px, w, h), 0, 0);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95));
+    c.width = c.height = 0;
+    renderMain();
+    if (!blob) throw new Error('encode failed');
+
+    const lutName = (state.luts.find((l) => l.id === state.lutId) || {}).name || 'original';
+    const name = `${state.fileName}_${lutName}.jpg`.replace(/[\\/:*?"<>|\s]+/g, '_');
+    const file = new File([blob], name, { type: 'image/jpeg' });
+    busy(false);
+
+    const mobile = matchMedia('(pointer: coarse)').matches;
+    if (mobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(w < img.naturalWidth ? `저장했어요 (${w}×${h}로 축소됨)` : '저장했어요');
+  } catch (err) {
+    console.error(err);
+    toast('저장하지 못했어요');
+  } finally {
+    busy(false);
+  }
+}
+
+/* ---------------- Events ---------------- */
+function setStrength(v) {
+  state.strength = v;
+  strengthEl.value = v;
+  strengthEl.style.setProperty('--p', v + '%');
+  strengthVal.textContent = v;
+}
+strengthEl.addEventListener('input', () => { setStrength(+strengthEl.value); requestRender(); });
+strengthEl.addEventListener('change', saveSettings);
+
+$('#openBtn').addEventListener('click', () => $('#photoInput').click());
+$('#emptyOpen').addEventListener('click', () => $('#photoInput').click());
+$('#saveBtn').addEventListener('click', exportPhoto);
+$('#photoInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) loadPhoto(f); e.target.value = ''; });
+$('#lutInput').addEventListener('change', (e) => { const fs = [...e.target.files]; if (fs.length) addLutFiles(fs); e.target.value = ''; });
+
+// Hold to compare with the original.
+const badge = $('#badge');
+function setOriginal(on) {
+  if (!state.previewTex || state.showOriginal === on) return;
+  state.showOriginal = on;
+  badge.classList.toggle('show', on);
+  requestRender();
+}
+view.addEventListener('pointerdown', (e) => { view.setPointerCapture(e.pointerId); setOriginal(true); });
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => view.addEventListener(ev, () => setOriginal(false)));
+view.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Drag & drop (desktop): images go to photo unless it's a .cube; shift-drop an image to add it as LUT.
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; document.body.classList.add('drop'); });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('drop'); } });
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('drop');
+  const files = [...e.dataTransfer.files];
+  const cubes = files.filter(isCubeFile);
+  const images = files.filter((f) => !isCubeFile(f) && isImageFile(f));
+  if (e.shiftKey) { addLutFiles([...cubes, ...images]); return; }
+  if (cubes.length) addLutFiles(cubes);
+  if (images.length) loadPhoto(images[0]);
+});
+
+gl.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); toast('그래픽 컨텍스트가 초기화됐어요. 새로고침해 주세요', 4000); });
+
+/* ---------------- Boot ---------------- */
+(async function init() {
+  setStrength(state.strength);
+  state.luts.push({ id: 'none', name: '원본', custom: false, lut: null });
+  for (const p of PRESETS) {
+    try {
+      const blob = await (await fetch(p.url)).blob();
+      state.luts.push(registerLut(p.id, p.name, await parseImageLut(blob), false));
+    } catch (err) { console.warn('preset failed', p.url, err); }
+  }
+  await loadSavedLuts();
+  if (!state.luts.some((l) => l.id === state.lutId)) state.lutId = state.luts[1] ? state.luts[1].id : 'none';
+  rebuildList();
+})();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+})();
+</script>
+</body>
+</html>
