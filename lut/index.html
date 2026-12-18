@@ -728,17 +728,22 @@ async function exportPhoto() {
     const file = new File([blob], name, { type: 'image/jpeg' });
     busy(false);
 
-    const mobile = matchMedia('(pointer: coarse)').matches;
-    if (mobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+    // iOS: share sheet is the only way into Photos ("이미지 저장").
+    // Android: share sheet has no "save to gallery", but a normal download
+    // lands in Download/, which Gallery picks up.
+    const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (iOS && navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return; }
       catch (e) { if (e.name === 'AbortError') return; }
     }
+    const android = /Android/i.test(navigator.userAgent);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast(w < img.naturalWidth ? `저장했어요 (${w}×${h}로 축소됨)` : '저장했어요');
+    const where = android ? ' · 갤러리 > Download 앨범' : '';
+    toast((w < img.naturalWidth ? `저장했어요 (${w}×${h}로 축소됨)` : '저장했어요') + where, 3200);
   } catch (err) {
     console.error(err);
     toast('저장하지 못했어요');
