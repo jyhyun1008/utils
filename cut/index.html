@@ -9,6 +9,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Black+Han+Sans&family=Jua&family=Do+Hyeon&family=Gaegu:wght@400;700&family=Nanum+Pen+Script&family=Gugi&family=Dongle:wght@400;700&family=Hi+Melody&family=Yeon+Sung&family=Gowun+Dodum&display=swap" rel="stylesheet">
 <style>
+/* 눈누 fonts (served from projectnoonnu's jsDelivr CDN) */
+@font-face{font-family:'GyeonggiTitle';src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/2410-3@1.0/Title_Light.woff') format('woff');font-weight:300;font-display:swap}
+@font-face{font-family:'GyeonggiTitle';src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/2410-3@1.0/Title_Medium.woff') format('woff');font-weight:400 500;font-display:swap}
+@font-face{font-family:'GyeonggiTitle';src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/2410-3@1.0/Title_Bold.woff') format('woff');font-weight:600 900;font-display:swap}
+@font-face{font-family:'Griun_InaDoongdoong';src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/2604-1@1.1/Griun_InaDoongdoong-Rg.woff2') format('woff2');font-weight:normal;font-display:swap}
+</style>
+<style>
 :root{
   --bg:#f4f4fb; --surface:#ffffff; --surface-2:#f7f7fc; --surface-3:#ececf6; --border:#e2e2f0; --border-2:#d3d3e6;
   --text:#14142c; --sub:#8585ab; --accent:#5a4ef0; --accent-ink:#ffffff; --accent-soft:rgba(90,78,240,.10);
@@ -416,6 +423,7 @@ const FONTS=[
   {f:'Noto Sans KR',n:'노토 산스'},{f:'Black Han Sans',n:'검은고딕'},{f:'Jua',n:'주아'},{f:'Do Hyeon',n:'도현'},
   {f:'Gaegu',n:'개구'},{f:'Nanum Pen Script',n:'나눔손글씨 펜'},{f:'Gugi',n:'구기'},{f:'Dongle',n:'동글'},
   {f:'Hi Melody',n:'하이멜로디'},{f:'Yeon Sung',n:'연성'},{f:'Gowun Dodum',n:'고운돋움'},
+  {f:'GyeonggiTitle',n:'경기천년제목'},{f:'Griun_InaDoongdoong',n:'그리운 이나둥둥체'},
 ];
 function fontList(){ const fams=[...new Set((P.fonts||[]).flatMap(f=>f.families||[]))].filter(f=>!FONTS.some(x=>x.f===f)); return [...FONTS, ...fams.map(f=>({f,n:f+' (웹폰트)'}))]; }
 /* Web fonts. Accepts:
