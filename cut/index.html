@@ -714,7 +714,9 @@ function attachMedia(m, blob){
   M.set(m.id,R);
   return new Promise(res=>{
     if(m.kind==='image'){
-      const img=new Image(); img.onload=()=>{ m.w=img.naturalWidth; m.h=img.naturalHeight; R.el=img; R.ready=true; R.thumbs=[url]; res(); requestRender(); };
+      const img=new Image(); img.onload=async()=>{ m.w=img.naturalWidth; m.h=img.naturalHeight; R.el=img; R.thumbs=[url];
+        try{ const g=await decodeGif(blob); if(g&&g.frames.length>1){ R.frames=g.frames; R.times=g.times; R.gifDur=g.dur; m.anim=g.dur; } }catch(e){ console.warn('gif decode failed',e); }
+        R.ready=true; res(); requestRender(); };
       img.onerror=()=>{ res(); }; img.src=url;
     } else {
       const el=document.createElement(m.kind==='video'?'video':'audio'); el.preload='metadata'; el.muted=true; el.playsInline=true; el.src=url;
@@ -723,6 +725,68 @@ function attachMedia(m, blob){
       el.onerror=()=>{ toast('열 수 없는 파일: '+m.name); res(); };
     }
   });
+}
+/* animated GIF: decode every frame up front (composited, disposal applied) so the
+   compositor can pick the frame for any time — playback, scrubbing and export alike */
+async function decodeGif(blob){
+  const b=new Uint8Array(await blob.slice(0,6).arrayBuffer());
+  if(String.fromCharCode(...b)!=='GIF89a'&&String.fromCharCode(...b)!=='GIF87a') return null;
+  const d=new Uint8Array(await blob.arrayBuffer());
+  let p=6; const W=d[p]|d[p+1]<<8, H=d[p+2]|d[p+3]<<8, pk=d[p+4]; p+=7;
+  let gct=null; if(pk&0x80){ const n=3<<((pk&7)+1); gct=d.subarray(p,p+n); p+=n; }
+  const buf=new Uint8ClampedArray(W*H*4), frames=[], times=[]; let t=0, gce={disp:0,delay:0,ti:-1};
+  const subBlocks=()=>{ const parts=[]; let len=0; while(p<d.length){ const n=d[p++]; if(!n) break; parts.push(d.subarray(p,p+n)); len+=n; p+=n; } const o=new Uint8Array(len); let k=0; for(const x of parts){ o.set(x,k); k+=x.length; } return o; };
+  while(p<d.length){
+    const tag=d[p++];
+    if(tag===0x3B) break;
+    if(tag===0x21){
+      const lab=d[p++];
+      if(lab===0xF9&&d[p]===4){ const f=d[p+1]; gce={disp:(f>>2)&7, delay:d[p+2]|d[p+3]<<8, ti:f&1?d[p+4]:-1}; p+=6; }
+      else subBlocks();
+      continue;
+    }
+    if(tag!==0x2C) break;
+    const fx=d[p]|d[p+1]<<8, fy=d[p+2]|d[p+3]<<8, fw=d[p+4]|d[p+5]<<8, fh=d[p+6]|d[p+7]<<8, fp=d[p+8]; p+=9;
+    let ct=gct; if(fp&0x80){ const n=3<<((fp&7)+1); ct=d.subarray(p,p+n); p+=n; }
+    const minCode=d[p++], px=lzw(subBlocks(),minCode,fw*fh);
+    const saved=gce.disp===3?buf.slice():null;
+    const rows=[]; if(fp&0x40){ for(const [s0,st] of [[0,8],[4,8],[2,4],[1,2]]) for(let y=s0;y<fh;y+=st) rows.push(y); } else for(let y=0;y<fh;y++) rows.push(y);
+    if(ct) for(let r=0;r<fh;r++){ const y=fy+rows[r]; if(y>=H) continue;
+      for(let x=0;x<fw;x++){ const X=fx+x; if(X>=W) continue; const ci=px[r*fw+x]; if(ci===gce.ti) continue; const o=(y*W+X)*4, c=ci*3; buf[o]=ct[c]; buf[o+1]=ct[c+1]; buf[o+2]=ct[c+2]; buf[o+3]=255; } }
+    const cv=document.createElement('canvas'); cv.width=W; cv.height=H; cv.getContext('2d').putImageData(new ImageData(buf.slice(),W,H),0,0);
+    frames.push(cv); times.push(t); t+=(gce.delay<2?10:gce.delay)/100;
+    if(gce.disp===2){ for(let y=fy;y<Math.min(H,fy+fh);y++) buf.fill(0,(y*W+fx)*4,(y*W+Math.min(W,fx+fw))*4); }
+    else if(saved) buf.set(saved);
+    gce={disp:0,delay:0,ti:-1};
+    if(frames.length%30===0) await new Promise(r=>setTimeout(r));
+  }
+  return {frames,times,dur:t};
+}
+function lzw(data,minCode,n){
+  const out=new Uint8Array(n), clear=1<<minCode, eoi=clear+1;
+  const pre=new Int16Array(4096), suf=new Uint8Array(4096), stk=new Uint8Array(4097);
+  for(let i=0;i<clear;i++){ pre[i]=-1; suf[i]=i; }
+  let size=minCode+1, mask=(1<<size)-1, next=eoi+1, old=-1, first=0, bits=0, acc=0, op=0, bp=0;
+  while(op<n){
+    while(bits<size){ if(bp>=data.length) return out; acc|=data[bp++]<<bits; bits+=8; }
+    let code=acc&mask; acc>>>=size; bits-=size;
+    if(code===clear){ size=minCode+1; mask=(1<<size)-1; next=eoi+1; old=-1; continue; }
+    if(code===eoi) break;
+    if(old===-1){ out[op++]=suf[code]; old=first=code; continue; }
+    const inCode=code; let sp=0;
+    if(code>=next){ stk[sp++]=first; code=old; }
+    while(code>=clear){ stk[sp++]=suf[code]; code=pre[code]; }
+    first=suf[code]; stk[sp++]=first;
+    while(sp&&op<n) out[op++]=stk[--sp];
+    if(next<4096){ pre[next]=old; suf[next]=first; next++; if(!(next&mask)&&next<4096){ size++; mask=(1<<size)-1; } }
+    old=inCode;
+  }
+  return out;
+}
+function gifFrame(R,t){
+  const T=R.times; t=((t%R.gifDur)+R.gifDur)%R.gifDur;
+  let lo=0, hi=T.length-1; while(lo<hi){ const mid=(lo+hi+1)>>1; if(T[mid]<=t) lo=mid; else hi=mid-1; }
+  return R.frames[lo];
 }
 async function makeThumbs(m,R){
   const v=document.createElement('video'); v.muted=true; v.src=R.url; v.preload='auto';
@@ -836,7 +900,7 @@ function findFreeTrack(kind,start,dur,prefer,topDown){
 function addClipFromMedia(m,t,trackId){
   const R=M.get(m.id); if(!R||R.missing) return null;
   const kind=m.kind==='audio'?'a':'v';
-  const dur=m.kind==='image'?5:(m.dur||5);
+  const dur=m.kind==='image'?(m.anim>5?m.anim:5):(m.dur||5);
   const c={id:uid(), type:m.kind, media:m.id, start:Math.max(0,t), dur, in:0, p:baseProps(), kf:{}, vol:100, tin:{type:'none',dur:.5}, tout:{type:'none',dur:.5}, fit:'contain'};
   if(trackId&&trackById(trackId)?.kind!==kind) trackId=null;
   if(kind==='v'&&(trackId?isMainTrack(trackId):useMainFor(m))){ insertMain([c],t); S.sel=c.id; return c; }
@@ -1133,7 +1197,7 @@ function drawClip(g,c,t){
     const R=M.get(c.media); if(!R||R.missing) return null;
     const m=P.media.find(m=>m.id===c.media); if(!m) return null;
     let src=null;
-    if(c.type==='image') src=R.el;
+    if(c.type==='image') src=R.frames?gifFrame(R,(c.in||0)+lt):R.el;
     else if(c.type==='video'){ const e=assigned.get(c.id); if(e&&e.el.readyState>=2) src=e.el; }
     const k=c.fit==='cover'?Math.max(P.w/m.w,P.h/m.h):c.fit==='none'?1:Math.min(P.w/m.w,P.h/m.h);
     const w=m.w*k, h=m.h*k;
