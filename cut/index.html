@@ -196,6 +196,8 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
 .th-head .kf.off{color:var(--danger)}
 .lane{position:relative;flex:1;background:var(--surface-2)}
 .lane.hot{background:var(--accent-soft)}
+.clip.swap{outline:2px dashed var(--accent);outline-offset:-2px;z-index:6}
+.clip.swap::after{content:'놓으면 이 클립을 바꿔요 · ⌥/Alt: 따로 추가';position:absolute;left:4px;top:50%;transform:translateY(-50%);background:var(--accent);color:#fff;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:6px;white-space:nowrap;pointer-events:none}
 .track.off .lane{opacity:.45}
 .clip{position:absolute;top:3px;bottom:3px;border-radius:7px;overflow:hidden;cursor:grab;user-select:none;
   --c:var(--c-video);background:color-mix(in srgb,var(--c) calc(var(--clip-alpha)*100%),var(--surface));border:1.5px solid color-mix(in srgb,var(--c) 55%,transparent)}
@@ -727,7 +729,7 @@ async function replaceMedia(m,f){
 }
 const importing=[];   // media being read for the first time: shown in the bin, not yet in P
 async function importFiles(files, place){
-  const added=[]; let relinked=0, replaced=0, dupAll=null;
+  const added=[], got=[]; let relinked=0, replaced=0, dupAll=null;
   const taken=new Set(P.media.filter(m=>!M.get(m.id)?.missing).map(m=>m.name));
   let dupLeft=files.filter(f=>taken.has(f.name)&&kindOf(f)).length;
   for(const f of files){
@@ -737,19 +739,19 @@ async function importFiles(files, place){
     // a project opened without its media: re-importing the same file reconnects it
     const lost=P.media.filter(m=>M.get(m.id)?.missing&&m.kind===kind&&m.name===f.name);
     const re=lost.find(m=>m.size===f.size)||lost[0];
-    if(re){ try{ await idbPut(re.id,f); }catch(e){} await attachMedia(re,f); relinked++; continue; }
+    if(re){ try{ await idbPut(re.id,f); }catch(e){} await attachMedia(re,f); relinked++; got.push(re); continue; }
     const same=P.media.find(m=>m.name===f.name&&m.kind===kind&&!M.get(m.id)?.missing&&!added.includes(m));
     if(same){
       dupLeft--;
       let v=dupAll; if(!v){ const a=await askDup(f.name,dupLeft); v=a.v; if(a.all) dupAll=v; }
       if(v==='skip') continue;
-      if(v==='replace'){ await replaceMedia(same,f); replaced++; continue; }
+      if(v==='replace'){ await replaceMedia(same,f); replaced++; got.push(same); continue; }
     }
     const m={id:uid(), name:f.name, kind, dur:0, w:0, h:0, size:f.size};
     // show it in the bin (dimmed) while it loads; it joins the project (and undo history) once it has its metadata
     M.set(m.id,{loading:true, thumbs:[]}); importing.push(m); renderBin();
     await attachMedia(m,f);
-    importing.splice(importing.indexOf(m),1); P.media.push(m); added.push(m);
+    importing.splice(importing.indexOf(m),1); P.media.push(m); added.push(m); got.push(m);
     try{ await idbPut(m.id,f); }catch(e){ console.warn('idb put failed',e); toast('저장 공간이 부족해서 새로고침하면 이 파일은 다시 열어야 해요'); }
   }
   if(relinked){ toast(`미디어 ${relinked}개를 다시 연결했어요`); renderBin(); S.dirtyTL=true; renderTimeline(); requestRender(); }
@@ -758,6 +760,7 @@ async function importFiles(files, place){
     if(place){ let t=place.t; for(const m of added){ const c=addClipFromMedia(m, t, place.track); if(c) t=clipEnd(c); } }
     changed(); renderBin(); renderTimeline();
   }
+  return got;
 }
 function attachMedia(m, blob){
   const url=URL.createObjectURL(blob);
@@ -1945,18 +1948,53 @@ $('#splitBtn').onclick=splitAtPlayhead; $('#delBtn').onclick=()=>deleteSel(false
 
 /* ============================ drag & drop (bin → timeline, OS files → anywhere) ============================ */
 let dragMedia=null;
+// dropping media onto a clip swaps the clip's source (keeps position, length, effects); Alt/Option adds instead
+const fitsClip=(c,kind)=>c&&c.type!=='text'&&(c.type==='audio'?kind==='audio':kind==='video'||kind==='image');
+function dragKind(e){
+  if(dragMedia) return P.media.find(m=>m.id===dragMedia)?.kind;
+  const it=[...(e.dataTransfer?.items||[])].find(i=>i.kind==='file'); if(!it) return null;
+  const t=it.type||''; return t.startsWith('video/')?'video':t.startsWith('image/')?'image':t.startsWith('audio/')?'audio':null;
+}
+function swapTarget(e){
+  if(e.altKey) return null;
+  const el=e.target.closest?.('#tracks .clip'); const c=el&&clipById(el.dataset.clip);
+  const k=dragKind(e); if(!c||!k) return null;
+  if(e.dataTransfer?.files?.length>1||[...(e.dataTransfer?.items||[])].filter(i=>i.kind==='file').length>1) return null;
+  return fitsClip(c,k)?{c,el}:null;
+}
+function replaceClipMedia(c,m){
+  if(!fitsClip(c,m.kind)){ toast('이 클립에는 넣을 수 없는 종류예요'); return; }
+  const R=M.get(m.id); if(!R?.ready){ toast('아직 불러오는 중이에요'); return; }
+  const e=assigned.get(c.id); if(e){ e.el.pause(); if(e.gain) e.gain.gain.value=0; e.clip=null; assigned.delete(c.id); }
+  const snap=mainSnap();
+  c.media=m.id; c.type=m.kind;
+  if(m.kind!=='image'&&m.dur>0){ if(c.in+c.dur>m.dur) c.in=Math.max(0,m.dur-c.dur); if(c.dur>m.dur){ c.in=0; c.dur=m.dur; } }
+  if(isMainTrack(c.track)) fixCollisions(mainApply(snap));
+  S.sel=c.id; S.multi=new Set([c.id]);
+  changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); requestRender();
+  toast(`클립을 ${m.name}(으)로 바꿨어요`);
+}
 $('#binList').addEventListener('dragstart',e=>{ const it=e.target.closest('.mitem'); if(!it) return; dragMedia=it.dataset.media; e.dataTransfer.setData('text/plain',dragMedia); e.dataTransfer.effectAllowed='copy'; });
 $('#binList').addEventListener('dragend',()=>{ dragMedia=null; $$('.lane.hot').forEach(l=>l.classList.remove('hot')); });
 document.addEventListener('dragover',e=>{
   e.preventDefault();
   const files=[...(e.dataTransfer?.types||[])].includes('Files');
   $('#bin').classList.toggle('dropping',files&&!!e.target.closest?.('#bin'));
-  $$('.lane.hot').forEach(l=>l.classList.remove('hot'));
+  $$('.lane.hot').forEach(l=>l.classList.remove('hot')); $$('.clip.swap').forEach(l=>l.classList.remove('swap'));
+  const sw=(dragMedia||files)&&swapTarget(e);
+  if(sw){ sw.el.classList.add('swap'); return; }
   const lane=e.target.closest?.('.lane'); if(lane&&(dragMedia||files)) lane.classList.add('hot');
 });
-document.addEventListener('dragleave',e=>{ if(!e.relatedTarget) { $('#bin').classList.remove('dropping'); $$('.lane.hot').forEach(l=>l.classList.remove('hot')); } });
+document.addEventListener('dragleave',e=>{ if(!e.relatedTarget) { $('#bin').classList.remove('dropping'); $$('.lane.hot').forEach(l=>l.classList.remove('hot')); $$('.clip.swap').forEach(l=>l.classList.remove('swap')); } });
 document.addEventListener('drop',e=>{
-  e.preventDefault(); $('#bin').classList.remove('dropping'); $$('.lane.hot').forEach(l=>l.classList.remove('hot'));
+  e.preventDefault(); $('#bin').classList.remove('dropping'); $$('.lane.hot').forEach(l=>l.classList.remove('hot')); $$('.clip.swap').forEach(l=>l.classList.remove('swap'));
+  const sw=swapTarget(e);
+  if(sw){
+    const cid=sw.c.id;
+    if(e.dataTransfer.files?.length) importFiles([...e.dataTransfer.files]).then(got=>{ const c=clipById(cid), m=got?.find(m=>fitsClip(c,m.kind)); if(c&&m) replaceClipMedia(c,m); });
+    else { const m=P.media.find(m=>m.id===dragMedia); if(m) replaceClipMedia(sw.c,m); else toast('아직 불러오는 중이에요'); }
+    dragMedia=null; return;
+  }
   const lane=e.target.closest?.('.lane');
   const t=lane?Math.max(0,timeAtClient(e.clientX)):null;
   if(e.dataTransfer.files?.length){ importFiles([...e.dataTransfer.files], lane?{t,track:lane.dataset.track}:null); return; }
