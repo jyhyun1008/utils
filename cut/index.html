@@ -849,7 +849,7 @@ async function streamPeaks(m,R,rate){
   for await (const pk of src.packets()){
     if(err||!M.has(m.id)) break;
     dec.decode(new EncodedAudioChunk({type:'key', timestamp:ts++, data:pk}));
-    while(dec.decodeQueueSize>48&&!err) await new Promise(r=>setTimeout(r,0));
+    if(dec.decodeQueueSize>96) await new Promise(r=>{ const f=()=>{ if(dec.decodeQueueSize<=32||err){ dec.removeEventListener('dequeue',f); r(); } }; dec.addEventListener('dequeue',f); f(); });
     if(performance.now()-last>800){ last=performance.now(); repaint(); }
   }
   if(!err&&dec.state==='configured') await dec.flush().catch(()=>{});
@@ -886,7 +886,10 @@ async function mp4Audio(blob){
     let asc=null;
     for(let i=e+8;i<eEnd-8;i++) if(cc4(d,i)==='esds'){ asc=esdsASC(d.subarray(i+8,Math.min(eEnd,i-4+u32(d,i-4)))); break; }
     if(!asc||!asc.length) continue;
-    const ch=d[e+24]<<8|d[e+25], sr=u32(d,e+32)>>>16;
+    // rate/channels from the AAC config (QuickTime v2 entries carry placeholders), else from the sample entry
+    const RATES=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350];
+    const fi=(asc[0]&7)<<1|asc[1]>>7, cc=asc[1]>>3&15;
+    const sr=(asc[0]>>3)!==31&&RATES[fi]||u32(d,e+32)>>>16, ch=(asc[0]>>3)!==31&&cc||(d[e+24]<<8|d[e+25]);
     const sz=box('stsz'), sc=box('stsc'), co=box('stco')||box('co64'); if(!sz||!sc||!co) continue;
     const fixed=u32(d,sz[0]+4), ns=u32(d,sz[0]+8), sizeOf=i=>fixed||u32(d,sz[0]+12+i*4);
     const nsc=u32(d,sc[0]+4), is64=cc4(d,co[0]-4)==='co64', nco=u32(d,co[0]+4);
@@ -900,7 +903,7 @@ async function mp4Audio(blob){
       for(let i=0;i<chunks.length;){
         // read neighbouring audio chunks in one go (they sit between video chunks)
         let j=i, a0=chunks[i][0], end=a0;
-        while(j<chunks.length){ const [o,s0,n]=chunks[j]; if(o<end-0||o-end>512*1024||o+64>a0+(8<<20)&&j>i) break; let e2=o; for(let k=0;k<n&&s0+k<ns;k++) e2+=sizeOf(s0+k); end=Math.max(end,e2); j++; }
+        while(j<chunks.length){ const [o,s0,n]=chunks[j]; if(j>i&&(o<end||o-end>512*1024||o-a0>(8<<20))) break; let e2=o; for(let k=0;k<n&&s0+k<ns;k++) e2+=sizeOf(s0+k); end=Math.max(end,e2); j++; }
         const buf=await rdBytes(blob,a0,end);
         for(let q=i;q<j;q++){ let o=chunks[q][0]-a0; const [,s0,n]=chunks[q]; for(let k=0;k<n&&s0+k<ns;k++){ const z=sizeOf(s0+k); yield buf.subarray(o,o+z); o+=z; } }
         i=j;
@@ -966,8 +969,10 @@ async function mkvAudio(blob){
       if(MASTER.has(id)){ pos=a; continue; }
       if(n<0) return;
       if(id!==0xA3&&id!==0xA1){ pos=a+n; continue; }
+      pos=a; if(!(await ensure(Math.min(n,8)))) return;
+      if(vint(a)[0]!==tr.num){ pos=a+n; continue; }   // video block: skip without reading it
       const v=await data(a,n); if(!v) return; pos=a+n;
-      const tn=vint(a); if(tn[0]!==tr.num) continue;
+      const tn=vint(a);
       let p=tn[1]+2; const lace=(v[p++]>>1)&3;
       if(!lace){ yield v.subarray(p); continue; }
       const cnt=v[p++]+1, sizes=[];
