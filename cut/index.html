@@ -90,6 +90,9 @@ header{display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--s
 .mitem .del svg{width:12px;height:12px}
 .mitem:hover .del{display:grid}
 .mitem.missing{opacity:.5}
+.mitem.loading{opacity:.4}
+.mitem.loading .meta{animation:blink 1.2s ease-in-out infinite}
+.clip.loading{opacity:.45}
 .bin-empty{grid-column:1/-1;border:2px dashed var(--border-2);border-radius:12px;padding:22px 12px;text-align:center;color:var(--sub);font-size:12px;line-height:1.7}
 .bin-empty b{color:var(--text)}
 .relink{grid-column:1/-1;border:1px solid color-mix(in srgb,#ff8a00 45%,var(--border));background:color-mix(in srgb,#ff8a00 9%,var(--surface));border-radius:10px;padding:9px 10px;font-size:11.5px;line-height:1.5;color:var(--sub)}
@@ -698,9 +701,10 @@ async function importFiles(files, place){
     const re=lost.find(m=>m.size===f.size)||lost[0];
     if(re){ try{ await idbPut(re.id,f); }catch(e){} await attachMedia(re,f); relinked++; continue; }
     const m={id:uid(), name:f.name, kind, dur:0, w:0, h:0, size:f.size};
-    try{ await idbPut(m.id,f); }catch(e){ console.warn('idb put failed',e); toast('저장 공간이 부족해서 새로고침하면 이 파일은 다시 열어야 해요'); }
+    M.set(m.id,{loading:true, thumbs:[]}); P.media.push(m); renderBin();   // show it in the bin (dimmed) while it loads
     await attachMedia(m,f);
-    P.media.push(m); added.push(m);
+    try{ await idbPut(m.id,f); }catch(e){ console.warn('idb put failed',e); toast('저장 공간이 부족해서 새로고침하면 이 파일은 다시 열어야 해요'); }
+    added.push(m);
   }
   if(relinked){ toast(`미디어 ${relinked}개를 다시 연결했어요`); renderBin(); S.dirtyTL=true; renderTimeline(); requestRender(); }
   if(added.length){
@@ -710,19 +714,22 @@ async function importFiles(files, place){
 }
 function attachMedia(m, blob){
   const url=URL.createObjectURL(blob);
-  const R={url, kind:m.kind, blob, ready:false, thumbs:[], peaks:null};
+  const R={url, kind:m.kind, blob, ready:false, loading:true, thumbs:[], peaks:null};
   M.set(m.id,R);
+  // loading = still being read (thumbnails / waveform not ready yet): bin item and clips are dimmed until done
+  const done=()=>{ if(!R.loading) return; R.loading=false; renderBin(); S.dirtyTL=true; renderTimeline(); };
   return new Promise(res=>{
     if(m.kind==='image'){
       const img=new Image(); img.onload=async()=>{ m.w=img.naturalWidth; m.h=img.naturalHeight; R.el=img; R.thumbs=[url];
         try{ const g=await decodeGif(blob); if(g&&g.frames.length>1){ R.frames=g.frames; R.times=g.times; R.gifDur=g.dur; m.anim=g.dur; } }catch(e){ console.warn('gif decode failed',e); }
-        R.ready=true; res(); requestRender(); };
-      img.onerror=()=>{ res(); }; img.src=url;
+        R.ready=true; res(); done(); requestRender(); };
+      img.onerror=()=>{ toast('열 수 없는 파일: '+m.name); res(); done(); }; img.src=url;
     } else {
       const el=document.createElement(m.kind==='video'?'video':'audio'); el.preload='metadata'; el.muted=true; el.playsInline=true; el.src=url;
       el.onloadedmetadata=()=>{ m.dur=el.duration||0; m.w=el.videoWidth||0; m.h=el.videoHeight||0; R.ready=true; res();
-        if(m.kind==='video') makeThumbs(m,R); computePeaks(m,R); };
-      el.onerror=()=>{ toast('열 수 없는 파일: '+m.name); res(); };
+        const th=m.kind==='video'?makeThumbs(m,R):null, pk=computePeaks(m,R);
+        Promise.resolve(th||pk).catch(()=>{}).finally(done); };
+      el.onerror=()=>{ toast('열 수 없는 파일: '+m.name); res(); done(); };
     }
   });
 }
@@ -806,7 +813,8 @@ async function makeThumbs(m,R){
   S.dirtyTL=true; renderTimeline();
 }
 async function computePeaks(m,R){
-  if(m.size>350*1024*1024) return; // decoding a long stream VOD would exhaust memory
+  // decoding a long stream VOD in one go would exhaust memory: stream it piece by piece instead
+  if(m.size>350*1024*1024){ try{ await streamPeaks(m,R,50); }catch(e){ console.warn('waveform',e); } return; }
   try{
     const buf=await R.blob.arrayBuffer();
     const ac=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,44100);
@@ -815,6 +823,162 @@ async function computePeaks(m,R){
     for(let i=0;i<n;i++){ let mx=0; const a=Math.floor(i*step), b=Math.min(d0.length,Math.floor((i+1)*step)); for(let j=a;j<b;j+=4){ const v=Math.abs(d0[j])+(d1?Math.abs(d1[j]):0); if(v>mx)mx=v; } out[i]=d1?mx/2:mx; }
     R.peaks=out; R.peakRate=rate; S.dirtyTL=true; renderTimeline();
   }catch(e){ /* no audio track, fine */ }
+}
+/* ---- waveform for big files: demux the audio track (MP4/MOV or MKV/WebM) and decode it
+   chunk by chunk with WebCodecs; only a few MB of the file are in memory at any time ---- */
+async function streamPeaks(m,R,rate){
+  if(!window.AudioDecoder||!window.EncodedAudioChunk) return;
+  const src=await mp4Audio(R.blob)||await mkvAudio(R.blob); if(!src) return;
+  const cfg={codec:src.codec, sampleRate:src.sr, numberOfChannels:src.ch}; if(src.desc) cfg.description=src.desc;
+  try{ if(!(await AudioDecoder.isConfigSupported(cfg)).supported) return; }catch(e){ return; }
+  const out=new Float32Array(Math.ceil((m.dur||1)*rate)+rate); let pos=0, err=null;
+  const dec=new AudioDecoder({error:e=>{ err=e; }, output:a=>{
+    try{
+      const nf=a.numberOfFrames, sr=a.sampleRate, nc=Math.min(2,a.numberOfChannels), k=rate/sr;
+      const l=new Float32Array(nf); a.copyTo(l,{planeIndex:0,format:'f32-planar'});
+      let r=null; if(nc>1){ r=new Float32Array(nf); a.copyTo(r,{planeIndex:1,format:'f32-planar'}); }
+      for(let i=0;i<nf;i+=4){ const v=r?(Math.abs(l[i])+Math.abs(r[i]))/2:Math.abs(l[i]); const b=Math.floor((pos+i)*k); if(b<out.length&&v>out[b]) out[b]=v; }
+      pos+=nf;
+    }catch(e){ err=e; } finally{ a.close(); }
+  }});
+  dec.configure(cfg);
+  R.peaks=out; R.peakRate=rate; S.dirtyTL=true; renderTimeline();   // fills in as it decodes
+  const repaint=()=>{ for(const cv of document.querySelectorAll('#tracks canvas.wave')){ const e=cv.closest('.clip'), c=clipById(e?.dataset.clip);
+    if(c?.media===m.id&&e.dataset.pa!=null&&e.dataset.pa!=='') drawWave(cv,c,+e.dataset.pa,+e.dataset.pb); } };
+  let ts=0, last=performance.now();
+  for await (const pk of src.packets()){
+    if(err||!M.has(m.id)) break;
+    dec.decode(new EncodedAudioChunk({type:'key', timestamp:ts++, data:pk}));
+    while(dec.decodeQueueSize>48&&!err) await new Promise(r=>setTimeout(r,0));
+    if(performance.now()-last>800){ last=performance.now(); repaint(); }
+  }
+  if(!err&&dec.state==='configured') await dec.flush().catch(()=>{});
+  if(dec.state!=='closed') dec.close();
+  if(err) console.warn('waveform decode',err);
+  repaint();
+}
+async function rdBytes(blob,a,b){ return new Uint8Array(await blob.slice(a,b).arrayBuffer()); }
+const u32=(d,o)=>(d[o]<<24|d[o+1]<<16|d[o+2]<<8|d[o+3])>>>0;
+const cc4=(d,o)=>String.fromCharCode(d[o],d[o+1],d[o+2],d[o+3]);
+function aacCodec(asc){ let aot=asc[0]>>3; if(aot===31) aot=32+((asc[0]&7)<<3|asc[1]>>5); return 'mp4a.40.'+aot; }
+async function mp4Audio(blob){
+  let off=0, moov=null;
+  while(off+8<=blob.size){
+    const h=await rdBytes(blob,off,off+16); let size=u32(h,0), hl=8; const type=cc4(h,4);
+    if(off===0&&!['ftyp','moov','wide','free','mdat','skip'].includes(type)) return null;
+    if(size===1){ size=u32(h,8)*2**32+u32(h,12); hl=16; } else if(size===0) size=blob.size-off;
+    if(size<hl) return null;
+    if(type==='moov'){ moov=await rdBytes(blob,off+hl,off+size); break; }
+    off+=size;
+  }
+  if(!moov) return null;
+  const d=moov;
+  function* kids(a,b){ while(a+8<=b){ let s=u32(d,a), hl=8; const t=cc4(d,a+4); if(s===1){ s=u32(d,a+8)*2**32+u32(d,a+12); hl=16; } else if(s===0) s=b-a; if(s<hl) return; yield [t,a+hl,a+s]; a+=s; } }
+  const find=(a,b,path)=>{ for(const p of path){ let f=null; for(const k of kids(a,b)) if(k[0]===p){ f=k; break; } if(!f) return null; a=f[1]; b=f[2]; } return [a,b]; };
+  for(const [t,a,b] of kids(0,d.length)){
+    if(t!=='trak') continue;
+    const hd=find(a,b,['mdia','hdlr']); if(!hd||cc4(d,hd[0]+8)!=='soun') continue;
+    const st=find(a,b,['mdia','minf','stbl']); if(!st) continue;
+    const box=n=>find(st[0],st[1],[n]);
+    const sd=box('stsd'); if(!sd) continue;
+    const e=sd[0]+8, eEnd=e+u32(d,e); if(cc4(d,e+4)!=='mp4a') continue;
+    // AudioSpecificConfig lives in esds (directly, or inside a QuickTime 'wave' box)
+    let asc=null;
+    for(let i=e+8;i<eEnd-8;i++) if(cc4(d,i)==='esds'){ asc=esdsASC(d.subarray(i+8,Math.min(eEnd,i-4+u32(d,i-4)))); break; }
+    if(!asc||!asc.length) continue;
+    const ch=d[e+24]<<8|d[e+25], sr=u32(d,e+32)>>>16;
+    const sz=box('stsz'), sc=box('stsc'), co=box('stco')||box('co64'); if(!sz||!sc||!co) continue;
+    const fixed=u32(d,sz[0]+4), ns=u32(d,sz[0]+8), sizeOf=i=>fixed||u32(d,sz[0]+12+i*4);
+    const nsc=u32(d,sc[0]+4), is64=cc4(d,co[0]-4)==='co64', nco=u32(d,co[0]+4);
+    const chunkOff=i=>is64?u32(d,co[0]+8+i*8)*2**32+u32(d,co[0]+12+i*8):u32(d,co[0]+8+i*4);
+    const chunks=[]; let si=0;   // [fileOffset, firstSample, sampleCount]
+    for(let j=0;j<nsc;j++){
+      const f=u32(d,sc[0]+8+j*12)-1, spc=u32(d,sc[0]+12+j*12), nx=j+1<nsc?u32(d,sc[0]+8+(j+1)*12)-1:nco;
+      for(let c=f;c<nx&&si<ns;c++){ chunks.push([chunkOff(c),si,spc]); si+=spc; }
+    }
+    return {codec:aacCodec(asc), desc:asc, sr:sr||48000, ch:ch||2, async *packets(){
+      for(let i=0;i<chunks.length;){
+        // read neighbouring audio chunks in one go (they sit between video chunks)
+        let j=i, a0=chunks[i][0], end=a0;
+        while(j<chunks.length){ const [o,s0,n]=chunks[j]; if(o<end-0||o-end>512*1024||o+64>a0+(8<<20)&&j>i) break; let e2=o; for(let k=0;k<n&&s0+k<ns;k++) e2+=sizeOf(s0+k); end=Math.max(end,e2); j++; }
+        const buf=await rdBytes(blob,a0,end);
+        for(let q=i;q<j;q++){ let o=chunks[q][0]-a0; const [,s0,n]=chunks[q]; for(let k=0;k<n&&s0+k<ns;k++){ const z=sizeOf(s0+k); yield buf.subarray(o,o+z); o+=z; } }
+        i=j;
+      }
+    }};
+  }
+  return null;
+}
+function esdsASC(d){   // walk ES_Descriptor > DecoderConfigDescriptor > DecoderSpecificInfo
+  let p=4;
+  const desc=()=>{ const tag=d[p++]; let len=0; for(let i=0;i<4;i++){ const b=d[p++]; len=len<<7|b&127; if(!(b&128)) break; } return [tag,len]; };
+  while(p<d.length){
+    const [tag,len]=desc();
+    if(tag===3){ p+=2; const f=d[p++]; if(f&128) p+=2; if(f&64) p+=d[p]+1; if(f&32) p+=2; }
+    else if(tag===4) p+=13;
+    else if(tag===5) return d.slice(p,p+len);
+    else p+=len;
+  }
+  return null;
+}
+async function mkvAudio(blob){
+  const head=await rdBytes(blob,0,4); if(u32(head,0)!==0x1A45DFA3) return null;
+  let pos=0, bs=0, buf=new Uint8Array(0);
+  const ensure=async n=>{ if(pos>=bs&&pos+n<=bs+buf.length) return true; const end=Math.min(blob.size,pos+Math.max(n,4<<20)); if(end-pos<n) return false; buf=await rdBytes(blob,pos,end); bs=pos; return true; };
+  const vint=(o,keep)=>{ const b=buf[o-bs]; let len=1; while(len<=8&&!(b&(0x100>>len))) len++; if(len>8) return null;
+    let v=keep?b:b&(0xFF>>len), all=v===(0xFF>>len); for(let i=1;i<len;i++){ const x=buf[o-bs+i]; v=v*256+x; if(x!==255) all=false; } return [v,len,!keep&&all]; };
+  const MASTER=new Set([0x18538067,0x1F43B675,0xA0,0x1654AE6B,0xAE,0xE1]);
+  const tracks=[]; let cur=null;
+  const readEl=async()=>{   // -> [id, dataStart, size|-1] or null
+    if(!(await ensure(Math.min(12,blob.size-pos)))||pos>=blob.size) return null;
+    const id=vint(pos,true); if(!id) return null; const sz=vint(pos+id[1]); if(!sz) return null;
+    return [id[0], pos+id[1]+sz[1], sz[2]?-1:sz[0]];
+  };
+  const data=async(a,n)=>{ pos=a; if(!(await ensure(n))) return null; return buf.subarray(a-bs,a-bs+n); };
+  // header phase: read track entries up to the first cluster
+  let tr=null;
+  for(;;){
+    const el=await readEl(); if(!el) return null;
+    const [id,a,n]=el;
+    if(id===0x1F43B675){ pos=a; break; }
+    if(MASTER.has(id)){ if(id===0xAE){ cur={}; tracks.push(cur); } pos=a; continue; }
+    if(n<0) return null;
+    if(cur&&[0xD7,0x83,0x86,0x63A2,0xB5,0x9F].includes(id)){
+      const v=await data(a,n); if(!v) return null; const dv=new DataView(v.buffer,v.byteOffset,v.length);
+      const uint=()=>{ let x=0; for(const b of v) x=x*256+b; return x; };
+      if(id===0xD7) cur.num=uint(); else if(id===0x83) cur.type=uint(); else if(id===0x9F) cur.ch=uint();
+      else if(id===0x86) cur.codec=String.fromCharCode(...v).replace(/\0+$/,''); else if(id===0x63A2) cur.priv=v.slice();
+      else if(id===0xB5) cur.sr=n===4?dv.getFloat32(0):dv.getFloat64(0);
+    }
+    pos=a+n;
+  }
+  for(const t of tracks){
+    if(t.type!==2) continue;
+    if(/^A_AAC/.test(t.codec)&&t.priv?.length){ tr={...t, wc:aacCodec(t.priv), desc:t.priv}; break; }
+    if(t.codec==='A_OPUS'){ tr={...t, wc:'opus', desc:t.priv}; break; }
+    if(t.codec==='A_MPEG/L3'){ tr={...t, wc:'mp3'}; break; }
+  }
+  if(!tr) return null;
+  return {codec:tr.wc, desc:tr.desc, sr:Math.round(tr.sr||48000), ch:tr.ch||2, async *packets(){
+    for(;;){
+      const el=await readEl(); if(!el) return;
+      const [id,a,n]=el;
+      if(MASTER.has(id)){ pos=a; continue; }
+      if(n<0) return;
+      if(id!==0xA3&&id!==0xA1){ pos=a+n; continue; }
+      const v=await data(a,n); if(!v) return; pos=a+n;
+      const tn=vint(a); if(tn[0]!==tr.num) continue;
+      let p=tn[1]+2; const lace=(v[p++]>>1)&3;
+      if(!lace){ yield v.subarray(p); continue; }
+      const cnt=v[p++]+1, sizes=[];
+      if(lace===1){ for(let i=0;i<cnt-1;i++){ let z=0, b; do{ b=v[p++]; z+=b; }while(b===255); sizes.push(z); } }
+      else if(lace===3){ let r=vint(a+p); let z=r[0]; p+=r[1]; sizes.push(z);
+        for(let i=1;i<cnt-1;i++){ r=vint(a+p); z+=r[0]-(2**(7*r[1]-1)-1); p+=r[1]; sizes.push(z); } }
+      else { const z=(v.length-p)/cnt; for(let i=0;i<cnt-1;i++) sizes.push(z); }
+      sizes.push(v.length-p-sizes.reduce((x,y)=>x+y,0));
+      for(const z of sizes){ yield v.subarray(p,p+z); p+=z; }
+    }
+  }};
 }
 async function restoreMedia(){
   for(const m of P.media){
@@ -899,6 +1063,7 @@ function findFreeTrack(kind,start,dur,prefer,topDown){
 }
 function addClipFromMedia(m,t,trackId){
   const R=M.get(m.id); if(!R||R.missing) return null;
+  if(!R.ready){ toast('아직 불러오는 중이에요'); return null; }
   const kind=m.kind==='audio'?'a':'v';
   const dur=m.kind==='image'?(m.anim>5?m.anim:5):(m.dur||5);
   const c={id:uid(), type:m.kind, media:m.id, start:Math.max(0,t), dur, in:0, p:baseProps(), kf:{}, vol:100, tin:{type:'none',dur:.5}, tout:{type:'none',dur:.5}, fit:'contain'};
@@ -1521,7 +1686,7 @@ function renderTimeline(){
 function clipKey(c){
   const R=c.media?M.get(c.media):null, sp=speakerOf(c);
   return JSON.stringify([c.dur,c.in,c.type,c.media,c.tin,c.tout,c.kf,c.vol,c.text,c.preset,sp?.name,
-    c.id===S.sel?2:selIds().has(c.id)?1:0, S.tool, S.pps, R?.thumbs?.length||0, !!R?.peaks, !!R?.missing]);
+    c.id===S.sel?2:selIds().has(c.id)?1:0, S.tool, S.pps, R?.thumbs?.length||0, !!R?.peaks, !!R?.missing, !!R?.loading]);
 }
 function buildTracks(list,lastV,used){
   let h='';
@@ -1549,7 +1714,7 @@ function clipHTML(c){
   if(c.tout.type!=='none') inner+=`<div class="tr out" style="width:${Math.min(w/2,c.tout.dur*S.pps)}px"></div>`;
   const kts=new Set(); for(const k in c.kf) for(const f of c.kf[k]) kts.add(f.t.toFixed(3));
   for(const kt of kts) inner+=`<div class="kfd" style="left:${+kt*S.pps}px"></div>`;
-  return `<div data-k="${esc(clipKey(c))}" class="clip ${c.type}${c.id===S.sel?' sel':selIds().has(c.id)?' sel2':''}${S.tool==='blade'?' blade':''}${R?.missing?' missing':''}" data-clip="${c.id}" style="left:${x}px;width:${w}px">
+  return `<div data-k="${esc(clipKey(c))}" class="clip ${c.type}${c.id===S.sel?' sel':selIds().has(c.id)?' sel2':''}${S.tool==='blade'?' blade':''}${R?.missing?' missing':''}${R?.loading?' loading':''}" data-clip="${c.id}" style="left:${x}px;width:${w}px">
     ${inner}<div class="lbl">${esc(label)}</div><div class="eh l" data-edge="l"></div><div class="eh r" data-edge="r"></div></div>`;
 }
 function drawWave(cvw,c,a,b){
@@ -1762,11 +1927,11 @@ function renderBin(){
   list.innerHTML=banner+P.media.map(m=>{
     const R=M.get(m.id)||{}; const th=R.thumbs?.[0];
     const col=m.kind==='video'?'var(--c-video)':m.kind==='image'?'var(--c-image)':'var(--c-audio)';
-    return `<div class="mitem${R.missing?' missing':''}" draggable="true" data-media="${m.id}" title="${esc(m.name)}${R.missing?' — 파일을 다시 가져와 주세요':''}\n더블클릭: 메인 트랙(V0)의 플레이헤드와 가까운 지점에 끼워 넣기">
+    return `<div class="mitem${R.missing?' missing':''}${R.loading?' loading':''}" draggable="true" data-media="${m.id}" title="${esc(m.name)}${R.missing?' — 파일을 다시 가져와 주세요':''}\n더블클릭: 메인 트랙(V0)의 플레이헤드와 가까운 지점에 끼워 넣기">
       <div class="th" style="${th?`background-image:url(${th})`:''}">${th?'':m.kind==='audio'?ICON.music:ICON.film}</div>
       <span class="kind" style="background:${col}">${({video:'영상',image:'이미지',audio:'음원'})[m.kind]}${m.hdr?' · HDR':''}</span>
       <button class="del" data-del="${m.id}" title="삭제">${ICON.x}</button>
-      <div class="nm">${esc(m.name)}</div><div class="meta">${m.kind==='image'?`${m.w}×${m.h}`:fmtDur(m.dur)}${m.w&&m.kind==='video'?` · ${m.h}p`:''}</div></div>`;
+      <div class="nm">${esc(m.name)}</div><div class="meta">${R.loading?'불러오는 중…':m.kind==='image'?`${m.w}×${m.h}`:fmtDur(m.dur)}${!R.loading&&m.w&&m.kind==='video'?` · ${m.h}p`:''}</div></div>`;
   }).join('');
 }
 $('#binList').addEventListener('dblclick',e=>{
