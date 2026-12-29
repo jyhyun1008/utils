@@ -361,6 +361,15 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
   <div class="foot"><button class="btn" data-close>취소</button><button class="btn primary" id="bulkGo">추가</button></div>
 </div></div>
 
+<div class="modal" id="dupModal"><div class="box" style="width:min(440px,92vw)">
+  <header><span>같은 이름의 파일이 있어요</span><div class="sp"></div><button class="btn sm icon" data-close><svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></header>
+  <div class="body">
+    <p style="margin:0 0 6px;font-size:13px;line-height:1.6"><b id="dupName"></b> 파일이 이미 미디어에 있어요.</p>
+    <p style="margin:0;font-size:11.5px;color:var(--sub);line-height:1.6"><b>덮어쓰기</b>: 기존 미디어를 새 파일로 바꿔요. 타임라인의 클립은 그대로 두고 화면·소리만 새 파일로 바뀌어요.<br><b>새로 추가</b>: 기존 것은 두고 따로 하나 더 넣어요.</p>
+    <label id="dupAllRow" style="display:flex;gap:6px;align-items:center;margin-top:12px;font-size:12px;cursor:pointer"><input type="checkbox" id="dupAll" style="accent-color:var(--accent)"><span>이름이 겹치는 나머지 <span id="dupLeft"></span>개 파일에도 똑같이</span></label>
+  </div>
+  <div class="foot"><button class="btn" data-dup="skip">건너뛰기</button><button class="btn" data-dup="add">새로 추가</button><button class="btn primary" data-dup="replace">덮어쓰기</button></div>
+</div></div>
 <div class="modal" id="saveModal"><div class="box" style="width:min(460px,92vw)">
   <header><span>프로젝트 파일로 저장</span><div class="sp"></div><button class="btn sm icon" data-close><svg class="i" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></header>
   <div class="body">
@@ -690,8 +699,37 @@ function kindOf(file){
   if(/\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(file.name)) return 'audio';
   return null;
 }
+// same name already in the bin: ask whether to overwrite it or add another copy
+function askDup(name,left){
+  return new Promise(res=>{
+    const md=$('#dupModal'); $('#dupName').textContent=name; $('#dupLeft').textContent=left;
+    $('#dupAllRow').style.display=left?'':'none'; $('#dupAll').checked=false;
+    const fin=v=>{ md.removeEventListener('click',on); md.classList.remove('on'); res({v, all:!!left&&$('#dupAll').checked}); };
+    const on=e=>{ const b=e.target.closest('[data-dup]'); if(b) fin(b.dataset.dup); else if(e.target===md||e.target.closest('[data-close]')) fin('skip'); };
+    md.addEventListener('click',on); openModal('#dupModal');
+  });
+}
+async function replaceMedia(m,f){
+  const pool=pools.get(m.id); if(pool){ for(const e2 of pool){ e2.el.pause(); e2.el.removeAttribute('src'); } pools.delete(m.id); for(const [k,v] of assigned) if(pool.includes(v)) assigned.delete(k); }
+  const old=M.get(m.id); if(old?.url){ for(const u of old.thumbs||[]) if(u&&u!==old.url&&u.startsWith('blob:')) URL.revokeObjectURL(u); URL.revokeObjectURL(old.url); }
+  Object.assign(m,{size:f.size, dur:0, w:0, h:0}); delete m.hdr; delete m.anim;
+  M.set(m.id,{loading:true, thumbs:[]}); renderBin(); S.dirtyTL=true; renderTimeline();
+  await attachMedia(m,f);
+  try{ await idbPut(m.id,f); }catch(e){ console.warn('idb put failed',e); }
+  // the new file may be shorter: keep its clips inside it
+  if(m.dur>0){
+    const snap=mainSnap(); let mainHit=false;
+    for(const c of P.clips){ if(c.media!==m.id||(c.type!=='video'&&c.type!=='audio')) continue;
+      if(c.in>=m.dur-1/P.fps) c.in=0;
+      if(c.in+c.dur>m.dur){ c.dur=Math.max(1/P.fps,m.dur-c.in); if(isMainTrack(c.track)) mainHit=true; } }
+    if(mainHit) fixCollisions(mainApply(snap));
+  }
+}
+const importing=[];   // media being read for the first time: shown in the bin, not yet in P
 async function importFiles(files, place){
-  const added=[]; let relinked=0;
+  const added=[]; let relinked=0, replaced=0, dupAll=null;
+  const taken=new Set(P.media.filter(m=>!M.get(m.id)?.missing).map(m=>m.name));
+  let dupLeft=files.filter(f=>taken.has(f.name)&&kindOf(f)).length;
   for(const f of files){
     if(/\.kcut$/i.test(f.name)){ await openProjectFile(f); return; }
     if(/\.(srt|vtt)$/i.test(f.name)){ await importSubtitleFile(f,0,P.lastPreset||'basic'); continue; }
@@ -700,13 +738,22 @@ async function importFiles(files, place){
     const lost=P.media.filter(m=>M.get(m.id)?.missing&&m.kind===kind&&m.name===f.name);
     const re=lost.find(m=>m.size===f.size)||lost[0];
     if(re){ try{ await idbPut(re.id,f); }catch(e){} await attachMedia(re,f); relinked++; continue; }
+    const same=P.media.find(m=>m.name===f.name&&m.kind===kind&&!M.get(m.id)?.missing&&!added.includes(m));
+    if(same){
+      dupLeft--;
+      let v=dupAll; if(!v){ const a=await askDup(f.name,dupLeft); v=a.v; if(a.all) dupAll=v; }
+      if(v==='skip') continue;
+      if(v==='replace'){ await replaceMedia(same,f); replaced++; continue; }
+    }
     const m={id:uid(), name:f.name, kind, dur:0, w:0, h:0, size:f.size};
-    M.set(m.id,{loading:true, thumbs:[]}); P.media.push(m); renderBin();   // show it in the bin (dimmed) while it loads
+    // show it in the bin (dimmed) while it loads; it joins the project (and undo history) once it has its metadata
+    M.set(m.id,{loading:true, thumbs:[]}); importing.push(m); renderBin();
     await attachMedia(m,f);
+    importing.splice(importing.indexOf(m),1); P.media.push(m); added.push(m);
     try{ await idbPut(m.id,f); }catch(e){ console.warn('idb put failed',e); toast('저장 공간이 부족해서 새로고침하면 이 파일은 다시 열어야 해요'); }
-    added.push(m);
   }
   if(relinked){ toast(`미디어 ${relinked}개를 다시 연결했어요`); renderBin(); S.dirtyTL=true; renderTimeline(); requestRender(); }
+  if(replaced){ toast(`미디어 ${replaced}개를 새 파일로 바꿨어요`); if(!added.length) changed(); renderBin(); S.dirtyTL=true; renderTimeline(); renderInspector(); requestRender(); }
   if(added.length){
     if(place){ let t=place.t; for(const m of added){ const c=addClipFromMedia(m, t, place.track); if(c) t=clipEnd(c); } }
     changed(); renderBin(); renderTimeline();
@@ -1915,6 +1962,7 @@ document.addEventListener('drop',e=>{
   if(e.dataTransfer.files?.length){ importFiles([...e.dataTransfer.files], lane?{t,track:lane.dataset.track}:null); return; }
   if(dragMedia&&lane){
     const m=P.media.find(m=>m.id===dragMedia); let tt=t;
+    if(!m){ toast('아직 불러오는 중이에요'); dragMedia=null; return; }
     if(S.snap) tt=snapT(t,snapPoints(),8/S.pps).t;
     const c=addClipFromMedia(m,tt,lane.dataset.track);
     if(c){ resolveOverlap(c); changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); }
@@ -1925,11 +1973,11 @@ document.addEventListener('drop',e=>{
 /* ============================ bin ============================ */
 function renderBin(){
   const list=$('#binList');
-  if(!P.media.length){ list.innerHTML=`<div class="bin-empty">영상 · 이미지 · 음원을<br><b>여기로 끌어다 놓거나</b><br>위 <b>가져오기</b>를 누르세요</div>`; return; }
+  if(!P.media.length&&!importing.length){ list.innerHTML=`<div class="bin-empty">영상 · 이미지 · 음원을<br><b>여기로 끌어다 놓거나</b><br>위 <b>가져오기</b>를 누르세요</div>`; return; }
   const miss=P.media.filter(m=>M.get(m.id)?.missing).length;
   const banner=miss?`<div class="relink"><b>연결 안 된 미디어 ${miss}개</b><br>원본이 들어 있는 폴더를 고르면 하위 폴더까지 찾아서 한 번에 다시 연결해요. 파일을 직접 가져와도 돼요.
     ${window.showDirectoryPicker?`<button class="btn sm primary" id="relinkBtn">폴더에서 찾기</button>`:''}</div>`:'';
-  list.innerHTML=banner+P.media.map(m=>{
+  list.innerHTML=banner+[...P.media,...importing].map(m=>{
     const R=M.get(m.id)||{}; const th=R.thumbs?.[0];
     const col=m.kind==='video'?'var(--c-video)':m.kind==='image'?'var(--c-image)':'var(--c-audio)';
     return `<div class="mitem${R.missing?' missing':''}${R.loading?' loading':''}" draggable="true" data-media="${m.id}" title="${esc(m.name)}${R.missing?' — 파일을 다시 가져와 주세요':''}\n더블클릭: 메인 트랙(V0)의 플레이헤드와 가까운 지점에 끼워 넣기">
@@ -1941,7 +1989,7 @@ function renderBin(){
 }
 $('#binList').addEventListener('dblclick',e=>{
   const it=e.target.closest('.mitem'); if(!it) return;
-  const m=P.media.find(m=>m.id===it.dataset.media); const c=addClipFromMedia(m,S.t); if(c){ changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); if(isMainTrack(c.track)) seek(clipEnd(c)); }
+  const m=P.media.find(m=>m.id===it.dataset.media); if(!m){ toast('아직 불러오는 중이에요'); return; } const c=addClipFromMedia(m,S.t); if(c){ changed(); S.dirtyTL=true; renderTimeline(); renderInspector(); if(isMainTrack(c.track)) seek(clipEnd(c)); }
 });
 /* reconnect missing media by searching a folder the user picks (Chrome/Edge) */
 async function relinkFromFolder(){
@@ -1973,6 +2021,7 @@ async function relinkFromFolder(){
 $('#binList').addEventListener('click',async e=>{
   if(e.target.closest('#relinkBtn')){ relinkFromFolder(); return; }
   const id=e.target.closest('[data-del]')?.dataset.del; if(!id) return;
+  if(importing.some(m=>m.id===id)){ toast('불러오기가 끝난 뒤에 지울 수 있어요'); return; }
   const n=P.clips.filter(c=>c.media===id).length;
   if(n&&!confirm(`이 미디어를 쓰는 클립 ${n}개도 같이 지워져요. 삭제할까요?`)) return;
   P.clips=P.clips.filter(c=>c.media!==id); P.media=P.media.filter(m=>m.id!==id);
